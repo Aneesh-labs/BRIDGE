@@ -1,0 +1,1512 @@
+# BRIDGE
+## Master Product and Technical Development Blueprint — Version 2.0
+
+**Product:** BRIDGE  
+**Tagline:** Your knowledge. Reconstructed for understanding.  
+**Product category:** AI-native adaptive learning environment  
+**Initial platform:** Web application  
+**Development environment:** Google Antigravity  
+**UI prototyping:** Lovable  
+**Technical planning and prompt engineering:** ChatGPT  
+**Primary AI provider:** Google Gemini API  
+**Frontend:** Vue 3 + TypeScript  
+**Backend:** Python + FastAPI  
+**Database:** PostgreSQL  
+**Initial hosting:** Vercel, with supporting services where required
+
+---
+
+# PART I — THE PRODUCT
+
+## 1. Product Vision
+
+BRIDGE is an adaptive educational environment that transforms a learner's own educational materials into structured, traceable and interactive learning experiences.
+
+Learners should be able to bring their own:
+- PDF textbooks.
+- Handwritten notes.
+- Photographs of educational material.
+- DOCX documents.
+- Presentations.
+- Text files.
+- Audio recordings.
+- Lecture recordings and other supported material.
+
+BRIDGE analyses these materials, identifies their educational structure and transforms them into a standard internal representation.
+
+The resulting information powers a personalised learning environment.
+
+The product should allow learners to:
+- Understand difficult concepts.
+- Explore mathematical and scientific ideas.
+- Ask specific questions about their materials.
+- Practise and test their knowledge.
+- Identify conceptual gaps.
+- Prepare for examinations.
+- Organise their learning.
+- Track progress over time.
+
+BRIDGE is not intended to be a generic AI chatbot with an educational theme.
+
+It is a structured learning system with specialised AI operations.
+
+## 2. The Three Fundamental Layers
+
+### Layer A — Original Material Layer
+
+Stores the original documents and media.
+
+Responsibilities:
+- Original file preservation.
+- Metadata.
+- User ownership.
+- File validation.
+- Access permissions.
+- Source identification.
+
+### Layer B — Universal Learning Representation (ULR)
+
+Transforms extracted information into structured educational objects.
+
+ULR should represent:
+- Concepts.
+- Definitions.
+- Explanations.
+- Equations.
+- Mathematical expressions.
+- Examples.
+- Questions.
+- Answers.
+- Tables.
+- Diagrams.
+- Prerequisites.
+- Related topics.
+- Source references.
+- Extraction confidence.
+- Validation status.
+
+ULR must be independent of the original file format.
+
+A PDF, image or lecture transcript should ultimately contribute to the same internal learning representation.
+
+### Layer C — Learning Experience Layer
+
+Transforms ULR objects into:
+- Adaptive explanations.
+- Mathematical visualisations.
+- Interactive exercises.
+- Assessments.
+- Revision plans.
+- Concept exploration.
+- Personalised learning experiences.
+
+The original source and the AI-generated output must always remain distinguishable.
+
+---
+
+# PART II — TECHNOLOGY AND DEVELOPMENT TOOLS
+
+## 3. Proposed Technology Stack
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Frontend | Vue 3 | Web application |
+| Language | TypeScript | Frontend logic |
+| Build tool | Vite | Frontend development |
+| State management | Pinia | Application state |
+| Routing | Vue Router | Navigation |
+| Styling | CSS variables + Tailwind | Design system |
+| Backend | Python + FastAPI | Application logic |
+| Data validation | Pydantic | Typed input and output |
+| Database | PostgreSQL | Persistent storage |
+| ORM | SQLAlchemy | Database operations |
+| Vector search | pgvector | Semantic retrieval |
+| AI | Google Gemini API | Language and multimodal intelligence |
+| Equations | KaTeX | Mathematical rendering |
+| Symbolic mathematics | SymPy | Mathematical validation |
+| Visualisations | Plotly / Desmos | Interactive graphs |
+| Backend tests | Pytest | Automated testing |
+| Frontend tests | Vitest | Component testing |
+| End-to-end tests | Playwright | User workflow testing |
+| Version control | Git + GitHub | Code management |
+| Deployment | Vercel | Initial public hosting |
+
+Go and Rust can be evaluated for isolated performance-critical services. They should be introduced only after profiling proves that Python is a bottleneck.
+
+Python remains the main application and AI orchestration language.
+
+## 4. Repository Organisation
+
+Proposed structure:
+
+    bridge/
+    ├── frontend/
+    │   ├── src/
+    │   ├── public/
+    │   └── package.json
+    │
+    ├── backend/
+    │   ├── app/
+    │   │   ├── api/
+    │   │   ├── core/
+    │   │   ├── database/
+    │   │   ├── models/
+    │   │   ├── schemas/
+    │   │   ├── services/
+    │   │   ├── ai/
+    │   │   ├── bridge_language/
+    │   │   ├── ingestion/
+    │   │   ├── retrieval/
+    │   │   └── orchestration/
+    │   └── tests/
+    │
+    ├── scripts/
+    ├── tests/
+    ├── docs/
+    ├── assets/
+    ├── requirements.txt
+    ├── README.md
+    ├── AGENTS.md
+    ├── .env.example
+    └── .gitignore
+
+The structure may evolve as the application develops, but architectural changes must be documented.
+
+---
+
+# PART III — THE BRIDGE LANGUAGE
+
+## 5. Our Own Language and Internal Interaction Protocol
+
+This is an important architectural component.
+
+We will create a specialised language for BRIDGE instead of allowing every operation to become an unrestricted natural-language conversation.
+
+Working name:
+
+**BRIDGE Learning Operations Language (BLOL)**
+
+The language will define how educational operations are requested, processed, validated and stored.
+
+It is not intended to replace Python, TypeScript or general-purpose programming languages.
+
+It is our own domain-specific language for educational workflows and reusable AI operation blocks.
+
+## 5.1 Why We Need It
+
+A generic chat interface has several weaknesses:
+- User intentions can be ambiguous.
+- Context can become mixed.
+- Different operations can require different output structures.
+- Information can be repeated unnecessarily.
+- Previous answers can incorrectly influence new tasks.
+- Storage becomes difficult when everything is treated as a sequence of messages.
+
+BRIDGE should instead understand the type of educational operation being performed.
+
+For example, explaining a concept, generating a quiz and evaluating a student's answer are three different operations.
+
+They should not share one unrestricted generic conversation handler.
+
+## 5.2 Language Components
+
+BLOL should contain reusable operation blocks.
+
+**Core educational commands:**
+- EXPLAIN
+- DEFINE
+- DERIVE
+- SOLVE
+- COMPARE
+- SUMMARISE
+- QUIZ
+- ASSESS
+- EVALUATE
+- REVISE
+- PLAN
+- VISUALISE
+
+**Reusable processing blocks:**
+- RETRIEVE_SOURCE
+- LOAD_LEARNER_CONTEXT
+- SELECT_MODEL
+- BUILD_CONTEXT
+- VALIDATE_OUTPUT
+- SAVE_ARTIFACT
+- UPDATE_PROGRESS
+- RECORD_INTERACTION
+
+## 5.3 Illustrative Syntax
+
+The final syntax will be designed and approved during Stage 2.
+
+Example:
+
+    TASK ExplainConcept
+
+        SUBJECT: Physics
+        TOPIC: Newton's Second Law
+
+        SOURCE:
+            Library.Material("Physics_Notes")
+            Chapter("Force and Motion")
+
+        LEARNER:
+            LOAD_PROFILE
+            DIFFICULTY: Adaptive
+
+        OPERATION:
+            RETRIEVE_SOURCE
+            EXPLAIN
+            INCLUDE_EXAMPLES
+            INCLUDE_EQUATIONS
+
+        VALIDATION:
+            REQUIRE_SOURCE_REFERENCES
+            VALIDATE_EQUATIONS
+            CHECK_OUTPUT_SCHEMA
+
+        OUTPUT:
+            ExplanationObject
+
+        STORAGE:
+            SAVE_LEARNING_ARTIFACT
+            RECORD_INTERACTION
+
+    END TASK
+
+This example illustrates the intended direction, not the final syntax.
+
+## 5.4 Language Architecture
+
+The language should have the following internal components:
+
+1. Lexer or tokenizer.
+2. Parser.
+3. Abstract Syntax Tree (AST).
+4. Type and schema validator.
+5. Operation registry.
+6. Execution engine.
+7. Error handler.
+8. Version manager.
+
+A suitable initial implementation could use Python and a parser library such as Lark.
+
+The language must be declarative and restricted.
+
+It must not execute arbitrary code generated by Gemini.
+
+Only registered, validated operations may be executed.
+
+## 5.5 Reusable Operation Templates
+
+Create standard reusable blocks for recurring operations.
+
+For example:
+
+**Explanation template**
+- Retrieve source.
+- Load learner context.
+- Select explanation depth.
+- Generate structured explanation.
+- Validate references.
+- Store learning artifact.
+
+**Quiz template**
+- Retrieve relevant concepts.
+- Determine difficulty.
+- Generate questions.
+- Validate answer key.
+- Store quiz.
+- Record assessment attempt.
+
+**Revision template**
+- Retrieve weak concepts.
+- Inspect examination dates.
+- Calculate available time.
+- Generate revision schedule.
+- Persist the schedule.
+
+The same validated templates can be reused across the application.
+
+## 5.6 BRIDGE Specialised Functions
+
+We will create our own function layer.
+
+Initial function catalogue:
+
+    create_learning_session()
+    close_learning_session()
+
+    resolve_learning_intent()
+    load_learner_context()
+    retrieve_source_material()
+
+    build_task_context()
+    select_available_model()
+    execute_ai_operation()
+
+    validate_ai_output()
+    save_learning_artifact()
+
+    record_interaction_event()
+    update_learning_progress()
+
+    create_assessment()
+    evaluate_submission()
+    generate_revision_plan()
+
+    record_model_usage()
+    inspect_model_availability()
+
+These functions should be individually tested and documented.
+
+The AI should never receive unrestricted access to the database.
+
+It should request specific operations through an allowlisted tool registry.
+
+## 5.7 Typed Conversation Objects
+
+Conversation must be stored as structured events, not merely as an undifferentiated list of text messages.
+
+Suggested object types:
+
+- LearningSession.
+- LearningTask.
+- InteractionEvent.
+- SourceContext.
+- ModelInvocation.
+- ExplanationArtifact.
+- QuizArtifact.
+- AssessmentAttempt.
+- FeedbackArtifact.
+- LearningProgressEvent.
+
+Each event should contain relevant information such as:
+- User ID.
+- Session ID.
+- Task type.
+- Source references.
+- Input data.
+- Output type.
+- Model used.
+- Timestamp.
+- Validation result.
+- Storage status.
+
+The database should distinguish conversation history from persistent learning knowledge.
+
+For example, an explanation can be saved as a reusable learning artifact without making the entire conversation permanently part of the learner profile.
+
+---
+
+# PART IV — THE GEMINI MODEL ACCESS SYSTEM
+
+## 6. User-Selected Gemini Plan and Model Discovery
+
+Users should have control over the AI provider configuration.
+
+BRIDGE will include an AI Provider Settings section.
+
+### 6.1 Ask the User About Their Gemini Plan
+
+During setup, offer the user the option to specify their current Google AI/Gemini plan:
+
+- Free.
+- Google AI Pro.
+- Google AI Ultra.
+- Other.
+- Not sure.
+
+Separately ask about their Gemini Developer API access:
+
+- Developer API Free tier.
+- Developer API Paid tier.
+- Not sure.
+
+These are separate pieces of information and must not be treated as equivalent.
+
+### 6.2 Two AI Connection Modes
+
+**Mode A — BRIDGE-managed AI**
+
+BRIDGE uses its own securely configured Gemini API credentials.
+
+The learner does not need to provide an API key.
+
+The models available to this mode are determined by BRIDGE's configured API project.
+
+**Mode B — Bring Your Own API Key**
+
+Advanced users can connect their own Gemini Developer API key.
+
+This enables BRIDGE to inspect the models accessible to their API project.
+
+Users should be informed that this mode may consume their own API quota or incur charges.
+
+### 6.3 Actual Model Discovery
+
+The selected plan should be used as profile information and to explain expected access.
+
+However, it is not the final authority.
+
+BRIDGE must perform actual model discovery using the Gemini API.
+
+Process:
+
+1. Securely receive the API key.
+2. Validate the API connection.
+3. Call the Gemini `models.list` endpoint.
+4. Retrieve the available model identifiers.
+5. Inspect model metadata and supported operations.
+6. Filter models that support the required functionality.
+7. Perform a minimal validation request against selected models where appropriate.
+8. Store the resulting availability information and timestamp.
+9. Display the available models to the user.
+
+The system must distinguish between:
+
+- Model listed.
+- Model supports required operation.
+- Model successfully tested.
+- Model currently within available quota.
+- Model temporarily unavailable.
+
+Model availability must be refreshed rather than assumed permanently.
+
+### 6.4 Dynamic Model Routing
+
+Never hardcode a list of model names as the permanent source of truth.
+
+Maintain a model registry containing:
+- Provider.
+- Model identifier.
+- Capabilities.
+- Input modalities.
+- Output modalities.
+- Context limits.
+- Availability status.
+- Cost information where available.
+- Last verification time.
+
+The routing system can then select an appropriate available model for each operation.
+
+For instance:
+
+| Task | Model requirement |
+|---|---|
+| Simple classification | Fast, inexpensive model |
+| Document extraction | Multimodal-capable model |
+| Concept explanation | General-purpose reasoning model |
+| Complex mathematics | Strong reasoning capability |
+| Large assessment batch | Efficient high-throughput model |
+
+The router should choose only models that are available, compatible and permitted for the user's configuration.
+
+### 6.5 Security
+
+- API keys must never enter frontend code.
+- Do not expose keys in network responses or logs.
+- Encrypt user-provided credentials at rest.
+- Provide a disconnect and delete-key option.
+- Use access controls around stored credentials.
+- Track usage and errors per account.
+- Do not assume that a selected subscription plan guarantees API access.
+
+---
+
+# PART V — AI AND EDUCATIONAL INTELLIGENCE
+
+## 7. The AI Architecture
+
+BRIDGE will use an orchestrator with specialised, bounded AI operations.
+
+### Material Analyst
+
+Understands educational material and builds ULR.
+
+### Explanation Engine
+
+Creates structured educational explanations.
+
+### Assessment Engine
+
+Generates questions, evaluates responses and analyses potential mistakes.
+
+### Learning Analyst
+
+Analyses performance records and identifies concepts requiring attention.
+
+### Planning Engine
+
+Builds examination and revision schedules.
+
+These should initially be modular services or workflows, not five separately deployed autonomous agents.
+
+## 8. Source-Grounded AI
+
+Every operation should be given an explicit task.
+
+For example, an explanation task must know:
+- Which learner requested it.
+- Which concept is being studied.
+- Which source materials are relevant.
+- Which learner preferences apply.
+- Which output schema is expected.
+- Which operations are permitted.
+
+The generated response should be validated before being presented.
+
+The system should distinguish:
+- Directly extracted material.
+- AI-generated explanations.
+- AI-generated examples.
+- Mathematical computations.
+- Validated answers.
+
+## 9. AI Efficiency
+
+Implement:
+- Task-based model selection.
+- Retrieval before generation.
+- Prompt templates.
+- Structured outputs.
+- Context compression where safe.
+- Caching of reusable results.
+- Retry logic.
+- Token monitoring.
+- Response validation.
+- Error classification.
+
+The aim is to reduce unnecessary model calls while preserving educational quality.
+
+---
+
+# PART VI — USER INTERFACE
+
+## 10. Complete UI Structure
+
+The UI will be developed in Lovable and reproduced in Antigravity.
+
+### A. Landing Page
+
+- Product introduction.
+- Product capabilities.
+- Learning workflow.
+- Demonstration.
+- Registration.
+- Privacy information.
+
+### B. Authentication
+
+- Register.
+- Login.
+- Password reset.
+- Session management.
+
+### C. Learner Onboarding
+
+- Learner profile.
+- Language calibration.
+- Mathematical calibration.
+- Explanation preferences.
+- Learning preferences.
+- AI provider setup.
+- Gemini plan selection.
+- Optional API key connection.
+
+### D. Main Dashboard
+
+- Welcome section.
+- Continue learning.
+- Recent materials.
+- Learning goals.
+- Upcoming examinations.
+- Revision recommendations.
+- Progress overview.
+- Notifications.
+
+### E. My Library
+
+- Uploaded documents.
+- Subjects and topics.
+- Search and filters.
+- Processing status.
+- Original material viewer.
+- Structured learning content.
+
+### F. Learning Workspace
+
+Proposed desktop arrangement:
+
+**Left panel**
+- Document outline.
+- Topics.
+- Concepts.
+- Source navigation.
+
+**Centre panel**
+- Learning content.
+- Equations.
+- Diagrams.
+- Examples.
+- Interactive visualisations.
+
+**Right panel**
+- Contextual learning operations.
+- AI assistance.
+- Source references.
+- Relevant actions.
+
+The AI interface should display structured tasks and outputs rather than an unrestricted chat transcript.
+
+### G. Structured Learning Interaction Interface
+
+Users can select an operation:
+
+- Explain this concept.
+- Show the derivation.
+- Give a simpler explanation.
+- Create examples.
+- Test my understanding.
+- Explain my mistake.
+- Compare two concepts.
+- Visualise this relationship.
+
+An optional text input can interpret additional instructions.
+
+If the request is ambiguous, BRIDGE should request a precise clarification rather than generate an unrelated answer.
+
+### H. Assessments
+
+- Questions.
+- Answer submission.
+- Feedback.
+- Correct answers.
+- Explanations.
+- Mistake analysis.
+- Topic-level performance.
+
+### I. Exam Planner
+
+- Examination timetable.
+- Date extraction.
+- Subject organisation.
+- Material association.
+- Study schedule.
+- Revision tracking.
+
+### J. Progress
+
+- Concepts studied.
+- Assessment history.
+- Potential knowledge gaps.
+- Revision history.
+- Learning activity.
+
+### K. Settings
+
+- Account.
+- Learning preferences.
+- Environments.
+- AI provider.
+- Gemini configuration.
+- Notification controls.
+- Privacy and data management.
+
+## 11. Environment Modes
+
+**Day Environment**
+- Neutral light surfaces.
+- Clear hierarchy.
+- Readable typography.
+
+**Evening Environment**
+- Dark background.
+- Controlled contrast.
+- Proper equation rendering.
+
+**Focus Environment**
+- Reduced distractions.
+- Compact navigation.
+- Emphasis on the current task.
+
+All modes should retain accessibility and consistency.
+
+---
+
+# PART VII — SCIENTIFIC FOUNDATION
+
+## 12. Educational Science
+
+BRIDGE will use established learning-science principles.
+
+**Retrieval practice:** learners actively recall information.
+
+**Spaced repetition:** concepts are revisited over increasing intervals.
+
+**Interleaving:** related problem types are mixed where appropriate.
+
+**Worked examples:** learners examine demonstrations before attempting similar problems independently.
+
+**Scaffolding:** assistance is adjusted according to task difficulty and demonstrated understanding.
+
+**Formative assessment:** learning gaps are identified during the learning process.
+
+## 13. Cognitive Science and Interface Design
+
+The interface should:
+- Reduce unnecessary cognitive load.
+- Organise content hierarchically.
+- Avoid competing visual elements.
+- Maintain continuity.
+- Present mathematical information clearly.
+- Give learners control over information density.
+
+Do not claim that one particular visual style or learning preference automatically makes someone learn better.
+
+## 14. Mathematical and Scientific Interaction
+
+- KaTeX for equations.
+- SymPy for symbolic operations.
+- Plotly or Desmos for graphs.
+- SVG for diagrams.
+- Controlled interactive components for simulations.
+
+AI may explain a mathematical result, but deterministic computational functions should verify calculations wherever possible.
+
+---
+
+# PART VIII — PRODUCT DIFFERENTIATION
+
+## 15. How BRIDGE Should Be Different
+
+Existing products already offer document assistance, AI tutoring, personalisation and interactive learning.
+
+Our differentiating proposition is their integration around a persistent learner-owned knowledge system.
+
+The proposed advantages are:
+
+1. Learner-owned educational library.
+2. Universal Learning Representation.
+3. Persistent source-linked knowledge.
+4. Connections between concepts from multiple materials.
+5. Structured educational operations instead of generic conversation.
+6. Adaptive explanations and assessments.
+7. Personalised examination preparation.
+8. A reusable learning history.
+
+These are the capabilities we must demonstrate and validate.
+
+## 16. User Benefits
+
+BRIDGE should help learners:
+- Make their existing notes more useful.
+- Understand complex concepts.
+- Retrieve information from their own materials.
+- Connect knowledge across different resources.
+- Practise more effectively.
+- Identify misunderstandings.
+- Organise examination preparation.
+- Retain useful learning records.
+
+---
+
+# PART IX — THE ELEVEN DEVELOPMENT STAGES
+
+## STAGE 1 — Environment Preparation and Initial Project Setup
+
+### Objective
+
+Establish the entire development environment.
+
+### Tasks
+
+1. Install and configure Node.js.
+2. Initialise the Vue 3 + TypeScript + Vite application.
+3. Install npm dependencies.
+4. Create the Python virtual environment.
+5. Prepare requirements.txt.
+6. Install FastAPI and initial backend dependencies.
+7. Configure Git and GitHub.
+8. Create the repository structure.
+9. Create README.md.
+10. Create AGENTS.md.
+11. Create .env.example.
+12. Create .gitignore.
+13. Verify frontend and backend startup.
+
+### Documentation
+
+README.md must include the initial setup and installation instructions.
+
+AGENTS.md must explain the development rules Antigravity must follow.
+
+### Acceptance criteria
+
+- Dependencies install correctly.
+- Frontend runs.
+- Backend skeleton runs.
+- Git works.
+- Documentation exists.
+- No secrets are committed.
+
+---
+
+## STAGE 2 — Building Our Own BRIDGE Language
+
+### Objective
+
+Design and implement our specialised language, interaction protocol and reusable operation functions before developing the full backend.
+
+### Part A — Language Design
+
+Define:
+- Syntax.
+- Commands.
+- Keywords.
+- Data types.
+- Operation blocks.
+- Reusable templates.
+- Error handling.
+- Versioning.
+
+### Part B — Parser and Execution Engine
+
+Implement:
+- Lexer.
+- Parser.
+- AST.
+- Schema validation.
+- Operation registry.
+- Execution engine.
+
+### Part C — Specialised Function Library
+
+Implement the first versions of:
+- Session creation.
+- Context retrieval.
+- Source retrieval.
+- Task construction.
+- Model selection.
+- AI execution.
+- Output validation.
+- Storage.
+- Progress updates.
+
+### Part D — Conversation Protocol
+
+Design structured educational sessions and events.
+
+Define:
+- Session schema.
+- Task schema.
+- Interaction event schema.
+- Output artifact schema.
+- Learning event schema.
+
+### Part E — Storage Architecture
+
+Create storage rules for:
+- User sessions.
+- Task inputs.
+- Task outputs.
+- Source references.
+- AI metadata.
+- Reusable artifacts.
+- Learning events.
+
+### Part F — Independent Testing
+
+Create a UI-less testing environment for the new language.
+
+Test:
+- Valid commands.
+- Invalid syntax.
+- Missing parameters.
+- Unsupported operations.
+- Invalid output types.
+- Storage failures.
+- Permission errors.
+
+### Acceptance criteria
+
+- The language parses correctly.
+- Operations execute through registered functions.
+- Invalid operations are rejected.
+- Output schemas are validated.
+- Storage is structured and persistent.
+- No arbitrary model-generated code is executed.
+
+Update README.md and document the language specification in docs/.
+
+---
+
+## STAGE 3 — UI-less Backend Construction
+
+### Objective
+
+Build the complete functional backend without depending on the frontend.
+
+This stage uses four major build–check–improve cycles.
+
+### Cycle 1 — Basic Backend
+
+Build:
+- FastAPI application.
+- Configuration.
+- Routing.
+- Logging.
+- Error handling.
+- Health checks.
+- Basic authentication integration.
+
+Test and improve until stable.
+
+### Cycle 2 — Database and Storage
+
+Build:
+- PostgreSQL.
+- SQLAlchemy.
+- Pydantic schemas.
+- Database migrations.
+- User records.
+- User profiles.
+- Session records.
+- Learning objects.
+- Source records.
+- Storage integration.
+
+Test:
+- CRUD operations.
+- Relationships.
+- Data isolation.
+- Persistence.
+- Authentication.
+
+Improve and repeat tests.
+
+### Cycle 3 — Material Processing and ULR
+
+Implement:
+- File uploads.
+- File validation.
+- PDF extraction.
+- DOCX extraction.
+- TXT and Markdown extraction.
+- Image processing.
+- OCR and multimodal extraction.
+- Segmentation.
+- ULR generation.
+- Source references.
+- Concept relationships.
+- Processing status.
+
+Test difficult and varied documents.
+
+Improve and repeat tests.
+
+### Cycle 4 — Complete Learning Backend
+
+Build:
+- Structured learning operations.
+- BLOL integration.
+- Context retrieval.
+- AI tutor functions.
+- Explanations.
+- Assessment generation.
+- Answer evaluation.
+- Learning activity tracking.
+- Revision planning.
+
+Test the entire backend through direct API requests.
+
+Improve and repeat tests.
+
+### Mandatory Terminal Health Check
+
+Create scripts such as:
+
+    pytest -q
+    python scripts/backend_health_check.py
+
+The terminal report must display:
+
+- Backend status.
+- Database connectivity.
+- Authentication status.
+- Storage status.
+- BLOL parser status.
+- Operation registry status.
+- ULR status.
+- Gemini connectivity.
+- Model discovery status.
+- AI operation status.
+- Integration test status.
+
+Report failures accurately.
+
+Do not print secret credentials.
+
+---
+
+## STAGE 4 — AI Refinement and Gemini Access Engineering
+
+### Objective
+
+Improve AI efficiency, model compatibility, operation accuracy and structured outputs.
+
+### Part A — Gemini Provider Integration
+
+- Connect Gemini API.
+- Implement API key management.
+- Implement dynamic model discovery.
+- Retrieve model metadata.
+- Verify model capabilities.
+- Create model registry.
+- Implement provider configuration.
+- Implement model selection.
+
+### Part B — User Plan System
+
+Prepare the backend logic for:
+- User-declared Google AI subscription.
+- Developer API tier information.
+- BRIDGE-managed AI mode.
+- User-owned API key mode.
+- Model access verification.
+- Usage tracking.
+
+### Part C — Prompt Engineering
+
+- Refine task-specific prompts.
+- Create versioned templates.
+- Improve source grounding.
+- Reduce ambiguity.
+- Improve structured outputs.
+- Build task-specific validation.
+
+### Part D — Efficiency
+
+- Context optimisation.
+- Caching.
+- Model routing.
+- Token monitoring.
+- Retry logic.
+- Latency measurement.
+
+### Part E — Output Quality
+
+Evaluate:
+- Extraction accuracy.
+- Explanation accuracy.
+- Mathematical correctness.
+- Quiz quality.
+- Assessment quality.
+- Source citation correctness.
+- Personalisation consistency.
+
+### Part F — Performance Investigation
+
+Benchmark Python components.
+
+Evaluate Go and Rust only for operations where measurable performance gains justify their introduction.
+
+### Acceptance criteria
+
+AI operations must be tested against a fixed evaluation dataset and must return valid structured outputs.
+
+---
+
+## STAGE 5 — UI Design and Main Application Implementation
+
+### Objective
+
+Create the complete user-facing BRIDGE application.
+
+### Part A — Lovable Prototyping
+
+Create and approve screens individually:
+
+1. Landing page.
+2. Registration and login.
+3. Onboarding.
+4. Gemini configuration.
+5. Dashboard.
+6. My Library.
+7. Learning Workspace.
+8. Structured AI Operations.
+9. Assessments.
+10. Exam Planner.
+11. Progress.
+12. Settings.
+
+### Part B — Antigravity Implementation
+
+Transfer the approved design into Vue 3 + TypeScript.
+
+Use:
+- Screenshots.
+- Design specifications.
+- Layout measurements.
+- Typography.
+- Colours.
+- Responsive rules.
+- Interaction descriptions.
+- Component requirements.
+
+### Part C — Application Integration
+
+Connect frontend features to the verified backend.
+
+### Part D — UI Testing
+
+Repeatedly inspect:
+- Navigation.
+- Buttons.
+- Forms.
+- File uploads.
+- Notifications.
+- Loading states.
+- Error messages.
+- User preferences.
+- Responsive layouts.
+- Accessibility.
+
+### Acceptance criteria
+
+The frontend must operate against actual backend services.
+
+No placeholder interactions may be presented as completed features.
+
+---
+
+## STAGE 6 — Advanced Features and Personalisation
+
+### Objective
+
+Build the more advanced learner-facing capabilities.
+
+### Features
+
+**Learner calibration**
+- Language assessment.
+- Mathematical assessment.
+- Explanation preferences.
+- Learning preferences.
+
+**Examination planning**
+- Timetable uploads.
+- Subject management.
+- Examination dates.
+- Revision schedules.
+
+**Advanced learning**
+- Adaptive explanations.
+- Concept comparisons.
+- Worked solutions.
+- Hints.
+- Interactive visualisations.
+- Assessments.
+
+**Progress intelligence**
+- Topic-level tracking.
+- Revision records.
+- Learning activity.
+- Knowledge-gap estimates.
+
+**Notifications**
+- In-app notifications.
+- Optional browser push notifications.
+- Examination reminders.
+- Revision reminders.
+- Processing updates.
+
+**Environment controls**
+- Day.
+- Evening.
+- Focus.
+
+The advanced learning capabilities should be available during the initial product phase without artificial premium restrictions.
+
+Repeat implementation and verification cycles for every major feature.
+
+---
+
+## STAGE 7 — Full Audit and Initial Public Deployment
+
+### Backend audit
+- API correctness.
+- Authentication.
+- Database integrity.
+- File ingestion.
+- ULR validation.
+- BLOL execution.
+- AI output validation.
+- Storage.
+- Error handling.
+
+### Frontend audit
+- UI consistency.
+- Responsiveness.
+- Navigation.
+- Buttons.
+- Notifications.
+- Forms.
+- Loading and empty states.
+- Accessibility.
+
+### AI audit
+- Source-grounded answers.
+- Incorrect information.
+- Mathematical errors.
+- Ambiguous instructions.
+- Assessment quality.
+- Model selection.
+- API failures.
+- Costs and quotas.
+
+### Security audit
+- Secret management.
+- User data isolation.
+- Credential encryption.
+- File access.
+- Input validation.
+- Rate limiting.
+- Deletion mechanisms.
+
+### Deployment
+
+- Configure production database.
+- Configure environment variables.
+- Configure storage.
+- Deploy frontend and backend.
+- Configure domain and HTTPS.
+- Test the public application.
+- Inspect logs and deployment health.
+
+Use Vercel where suitable. If the processing pipeline needs longer-running workers than the deployment environment supports, deploy those workers separately while preserving one coherent application architecture.
+
+---
+
+## STAGE 8 — Full-Day Real-World Usage Trial
+
+### Objective
+
+Test BRIDGE through a complete real-world day of learning.
+
+### Morning
+
+- Create an account.
+- Complete onboarding.
+- Connect AI access.
+- Upload learning materials.
+- Inspect ULR generation.
+
+### Midday
+
+- Open the learning workspace.
+- Study reconstructed content.
+- Use structured explanations.
+- Inspect source references.
+- Explore mathematical examples.
+
+### Afternoon
+
+- Take assessments.
+- Review mistakes.
+- Check progress.
+- Change learning preferences.
+
+### Evening
+
+- Upload examination information.
+- Generate a revision plan.
+- Test notifications.
+- Use Focus Environment.
+- Inspect the daily learning record.
+
+### User Testing
+
+Invite friends who were not involved in development.
+
+Observe their behaviour and record:
+- Confusing interfaces.
+- Failed operations.
+- Incorrect AI outputs.
+- Missing source references.
+- Performance issues.
+- Unexpected errors.
+
+Prepare a prioritised issue report.
+
+---
+
+## STAGE 9 — Optional Mobile Application
+
+### Objective
+
+Extend BRIDGE to mobile without delaying the web product.
+
+Initially develop a Progressive Web App.
+
+If time permits, evaluate Capacitor for Android and iOS packaging.
+
+Possible features:
+- Camera-based note capture.
+- Mobile document upload.
+- Responsive learning workspace.
+- Notifications.
+- Revision reminders.
+- Saved learning content.
+
+Retain the same backend and core operation system.
+
+---
+
+## STAGE 10 — Post-Trial Refinement and Advanced Intelligence
+
+### Objective
+
+Address issues found during the full-day usage trial and improve BRIDGE's intelligence.
+
+### Refinement
+- Fix UI problems.
+- Improve performance.
+- Improve prompts.
+- Improve model routing.
+- Improve document extraction.
+- Improve output validation.
+- Improve personalisation.
+- Improve accessibility.
+
+### Advanced intelligence
+- Concept knowledge graphs.
+- Prerequisite inference.
+- Spaced-repetition engine.
+- Better misconception analysis.
+- Advanced mathematical exploration.
+- Audio processing.
+- Lecture transcription.
+- Video analysis.
+- More languages.
+
+Every new capability must undergo automated and manual testing.
+
+---
+
+## STAGE 11 — Production Maturity and Long-Term Development
+
+### Objective
+
+Prepare BRIDGE for continued development beyond the hackathon.
+
+Implement:
+- Architecture documentation.
+- Versioned BLOL specification.
+- Versioned ULR schemas.
+- Database migration strategy.
+- AI evaluation regression suite.
+- Backup and recovery.
+- Cost monitoring.
+- Usage monitoring.
+- Security reviews.
+- Performance monitoring.
+- Data export and deletion.
+- User feedback mechanisms.
+- Long-term product roadmap.
+
+The goal is a maintainable educational environment that can grow without requiring a complete rewrite.
+
+---
+
+# PART X — DOCUMENTATION AND DEVELOPMENT CONTROL
+
+## 17. README.md Requirements
+
+At the end of every stage, Antigravity must update README.md.
+
+Required information:
+- Stage completed.
+- Features implemented.
+- Architecture changes.
+- Files created or modified.
+- Dependencies changed.
+- Commands executed.
+- Tests performed.
+- Results.
+- Known limitations.
+- Remaining work.
+- Deployment details.
+
+Detailed technical specifications should be retained in docs/ and linked from README.md.
+
+## 18. AGENTS.md Requirements
+
+The AGENTS.md file must enforce:
+
+1. No unapproved architectural changes.
+2. No unnecessary dependencies.
+3. No secret exposure.
+4. No fake integrations.
+5. No placeholder features labelled complete.
+6. No skipped tests.
+7. No unrelated refactoring.
+8. No undocumented model identifiers.
+9. No unrestricted AI execution.
+10. No completion claims without evidence.
+
+## 19. Stage Completion Protocol
+
+Every stage must follow:
+
+    PLAN
+      ↓
+    SPECIFY
+      ↓
+    IMPLEMENT
+      ↓
+    TEST
+      ↓
+    INSPECT
+      ↓
+    CORRECT
+      ↓
+    RETEST
+      ↓
+    DOCUMENT
+      ↓
+    COMMIT
+
+A feature is complete only after the acceptance criteria pass.
+
+Maintain a FEATURE_STATUS.md file to track:
+- Not started.
+- In progress.
+- Implemented.
+- Automated tests passed.
+- Manual verification passed.
+- Complete.
+
+---
+
+# FINAL SUCCESS CRITERION
+
+A learner must be able to:
+
+1. Bring their own educational materials into BRIDGE.
+2. Have those materials reconstructed into structured and traceable educational knowledge.
+3. Select a specific learning operation.
+4. Receive a relevant, personalised, source-grounded result.
+5. Practise and evaluate their understanding.
+6. Save and revisit useful learning artifacts.
+7. Track progress.
+8. Organise future revision around their goals and examinations.
+
+BRIDGE should not merely generate answers.
+
+It should understand the learner's educational context, execute the correct learning operation, preserve the resulting knowledge and use that evidence to support future learning.
+
+**BRIDGE — Your knowledge. Reconstructed for understanding.**
+
+End of Version 2.0.
