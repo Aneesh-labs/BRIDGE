@@ -33,8 +33,14 @@ class UserRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def create(self, *, email: str, display_name: str) -> User:
-        user = User(email=email.strip().lower(), display_name=display_name.strip())
+    async def create(
+        self, *, email: str, display_name: str, password_hash: str | None = None
+    ) -> User:
+        user = User(
+            email=email.strip().lower(),
+            display_name=display_name.strip(),
+            password_hash=password_hash,
+        )
         self._session.add(user)
         await self._session.flush()
         return user

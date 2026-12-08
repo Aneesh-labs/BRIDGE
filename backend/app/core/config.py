@@ -37,10 +37,16 @@ class Settings(BaseModel):
     gemini_timeout_seconds: float = Field(default=30.0, gt=0.0)
     gemini_max_retries: int = Field(default=2, ge=0, le=5)
 
+    # Authentication / JWT configuration
+    jwt_secret_key: SecretStr = Field(default=SecretStr("dev-insecure-jwt-secret-change-in-prod"))
+    jwt_expire_minutes: int = Field(default=60, ge=5, le=10080)
+
     @model_validator(mode="after")
     def _validate_production_database(self) -> "Settings":
         if self.environment == "production" and not self.database_url:
             raise ValueError("DATABASE_URL is required when environment is 'production'.")
+        if self.environment == "production" and self.jwt_secret_key.get_secret_value() == "dev-insecure-jwt-secret-change-in-prod":
+            raise ValueError("BRIDGE_JWT_SECRET_KEY must be set in production.")
         return self
 
     @field_validator("api_prefix")
@@ -115,6 +121,10 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         kwargs["gemini_timeout_seconds"] = float(v)
     if (v := get_val("GEMINI_MAX_RETRIES")) is not None:
         kwargs["gemini_max_retries"] = int(v)
+    if (v := get_val("BRIDGE_JWT_SECRET_KEY")) is not None and v.strip():
+        kwargs["jwt_secret_key"] = SecretStr(v.strip())
+    if (v := get_val("BRIDGE_JWT_EXPIRE_MINUTES")) is not None:
+        kwargs["jwt_expire_minutes"] = int(v)
 
     return Settings(**kwargs)
 

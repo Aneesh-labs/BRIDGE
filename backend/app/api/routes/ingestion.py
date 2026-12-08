@@ -1,35 +1,77 @@
-"""Fail-closed material ingestion API routes (authentication required)."""
+"""Authenticated material ingestion and status routes."""
 
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...core.exceptions import AppException
+from ...db.session import get_db_session
+from ...ingestion.service import MaterialIngestionService
+from ...repositories.domain import SourceRecordRepository
+from ...services.local_storage import LocalObjectStorage
+from ..deps import get_current_user_id
 
 router = APIRouter(prefix="/materials", tags=["materials"])
 
 
-def require_authenticated_user() -> uuid.UUID:
-    """Fail-closed placeholder until authentication/JWT is implemented."""
-    raise AppException(
-        "Authentication is required to access material ingestion endpoints.",
-        error_code="AUTHENTICATION_REQUIRED",
-        status_code=401,
+class MaterialUploadResponse(BaseModel):
+    source_id: uuid.UUID
+    artifact_id: uuid.UUID
+    original_filename: str
+    processing_status: str
+    segment_count: int
+    warnings: list[str]
+
+
+class MaterialStatusResponse(BaseModel):
+    source_id: uuid.UUID
+    original_filename: str
+    media_type: str
+    file_size: int
+    processing_status: str
+
+
+@router.post("/upload", response_model=MaterialUploadResponse)
+async def upload_material(
+    file: UploadFile = File(...),
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> MaterialUploadResponse:
+    data = await file.read()
+    storage = LocalObjectStorage(Path("local_storage"))
+    service = MaterialIngestionService(session=session, storage=storage)
+    outcome = await service.ingest(
+        user_id=user_id,
+        filename=file.filename or "upload.bin",
+        content_type=file.content_type or "application/octet-stream",
+        data=data,
+    )
+    return MaterialUploadResponse(
+        source_id=outcome.source_record.id,
+        artifact_id=outcome.artifact.id,
+        original_filename=outcome.source_record.original_filename,
+        processing_status=outcome.source_record.processing_status,
+        segment_count=len(outcome.segments),
+        warnings=list(outcome.warnings),
     )
 
 
-@router.post("/upload")
-async def upload_material(
-    _user_id: uuid.UUID = Depends(require_authenticated_user),
-) -> dict[str, str]:
-    return {"status": "unreachable"}
-
-
-@router.get("/{source_id}")
+@router.get("/{source_id}", response_model=MaterialStatusResponse)
 async def get_material_status(
     source_id: uuid.UUID,
-    _user_id: uuid.UUID = Depends(require_authenticated_user),
-) -> dict[str, str]:
-    return {"source_id": str(source_id)}
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> MaterialStatusResponse:
+    repo = SourceRecordRepository(session)
+    rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
+    return MaterialStatusResponse(
+        source_id=rec.id,
+        original_filename=rec.original_filename,
+        media_type=rec.media_type,
+        file_size=rec.file_size,
+        processing_status=rec.processing_status,
+    )
