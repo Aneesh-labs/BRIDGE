@@ -103,7 +103,7 @@ def test_provider_errors_rate_limit_timeout_and_secret_redaction() -> None:
         max_retries=0,
         client=_fake_client(models=models, side_effect=TimeoutError("timed out")),
     )
-    with pytest.raises(ProviderError, match="timed out"):
+    with pytest.raises(ProviderError, match="TimeoutError"):
         p_to.generate_structured(operation="EXPLAIN", task_input={}, required_capabilities=("reasoning",))
 
 
