@@ -25,10 +25,18 @@ def _redact(text: str, secret: str) -> str:
     return text
 
 
+_OPERATION_SCHEMAS: dict[str, str] = {
+    "EXPLAIN": '{"topic": str, "style": str, "depth": str, "summary": str, "sections": [str], "included_elements": [str], "grounded": bool}',
+    "DEFINE": '{"term": str, "formal": bool, "definition": str, "prerequisites": [str], "examples": [str]}',
+    "QUIZ": '{"source_label": str, "difficulty": str, "questions": [{"question_id": str, "question_type": "mcq"|"short_answer"|"numerical"|"true_false", "prompt": str, "options": [str], "correct_answer": str, "explanation": str}]}',
+}
+
+
 def _build_prompt(operation: str, task_input: dict[str, Any]) -> str:
+    schema_hint = _OPERATION_SCHEMAS.get(operation, "{}")
     return (
         f"You are executing BRIDGE educational operation {operation}.\n"
-        "Return ONLY valid JSON matching the required schema.\n"
+        f"Return ONLY a single JSON object matching this schema: {schema_hint}\n"
         f"Task input:\n{json.dumps(task_input, default=str)}"
     )
 

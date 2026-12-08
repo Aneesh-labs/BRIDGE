@@ -139,11 +139,39 @@ def test_mocked_end_to_end_learning_operation_with_gemini_provider() -> None:
     assert res.blol_result.invocations[0].provider == "gemini_byok"
 
 
+def _get_live_key():
+    if os.environ.get("GEMINI_API_KEY"):
+        return os.environ["GEMINI_API_KEY"]
+    s = load_settings()
+    return s.gemini_api_key
+
+
 @pytest.mark.skipif(
-    not os.environ.get("GEMINI_API_KEY"),
-    reason="GEMINI_API_KEY not set; skipping live Gemini API integration test.",
+    _get_live_key() is None,
+    reason="GEMINI_API_KEY not set in env or .env; skipping live Gemini API integration test.",
 )
 def test_live_gemini_model_discovery() -> None:
-    provider = GeminiAIProvider(api_key=os.environ["GEMINI_API_KEY"])
+    provider = GeminiAIProvider(api_key=_get_live_key())
     models = provider.discover()
     assert len(models) > 0
+
+
+@pytest.mark.skipif(
+    _get_live_key() is None,
+    reason="GEMINI_API_KEY not set in env or .env; skipping live Gemini API integration test.",
+)
+def test_live_gemini_explain_operation() -> None:
+    provider = GeminiAIProvider(api_key=_get_live_key())
+    orch = LearningOrchestrator(provider=provider)
+    res = orch.run_blol_with_ulr_context(
+        user_id=uuid.uuid4(),
+        session_id="live_s1",
+        blol_source='blol "0.1"\nEXPLAIN "Newton\'s Second Law" { depth: introductory }',
+        query="Newton",
+        ulr_docs=[],
+        permissions=frozenset({"ai:generate"}),
+        capabilities=frozenset({"reasoning"}),
+    )
+    art = res.blol_result.artifacts[0]
+    assert isinstance(art, ExplanationArtifact)
+    assert len(art.summary) > 0
