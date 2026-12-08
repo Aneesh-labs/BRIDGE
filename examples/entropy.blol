@@ -1,0 +1,22 @@
+blol "0.1"
+
+// Minimal end-to-end BLOL v0.1 workflow on Thermodynamic Entropy
+let def_entropy = DEFINE concept("physics:entropy") {
+  using: [material("entropy_notes.pdf", pages: 1..2)]
+  formal: true
+}
+
+let exp_entropy = EXPLAIN concept("physics:entropy") {
+  using: [material("entropy_notes.pdf", pages: 1..2)]
+  for: learner(current)
+  style: conceptual
+  depth: intermediate
+  include: [derivation, examples]
+}
+
+QUIZ exp_entropy {
+  count: 3
+  types: [mcq, numerical]
+  difficulty: adaptive
+  for: learner(current)
+}

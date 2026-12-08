@@ -3,8 +3,9 @@
 AI-native adaptive educational environment built on a three-layer architecture (Original Material Layer, Universal Learning Representation, Learning Experience Layer) orchestrated by **BLOL (BRIDGE Learning Operations Language)**.
 
 ## Current Development Status
-- **Stage 2 (BLOL Foundation):** Implemented and verified (compiler pipeline, type system, operation registry, immutable execution plans, permission/capability checks, `EXPLAIN`/`DEFINE`/`QUIZ` vertical slice with fake deterministic provider, session/task/event models, and in-memory test storage contracts).
-- **Next Stage:** Stage 3 — UI-less backend construction (FastAPI, PostgreSQL/Supabase, pgvector, real storage adapters).
+- **Stage 2 (BLOL Foundation):** Complete and verified.
+- **Stage 3, Cycle 1 (Basic Backend Foundation):** Complete and verified (`FastAPI` app factory, Pydantic config, stdlib logging, centralised error handling, `RequestIDMiddleware`, `GET /api/v1/health`).
+- **Next:** Stage 3, Cycle 2 — Database & persistence layer (pending approval).
 
 ## Architecture Overview
 ```text
@@ -18,7 +19,9 @@ Deep specifications live in [docs/architecture-overview.md](docs/architecture-ov
 ## Setup & Verification
 ```bash
 pip install -r requirements.txt
-pytest backend/tests/bridge_language --cov=app.bridge_language --cov-report=term-missing -q
+cp .env.example .env
+uvicorn app.main:app --app-dir backend --reload
+pytest -q
 python scripts/blol_health_check.py
 ```
 

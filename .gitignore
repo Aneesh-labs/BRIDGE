@@ -8,6 +8,10 @@ __pycache__/
 htmlcov/
 .venv/
 venv/
+build/
+dist/
+*.db
+*.sqlite3
 
 # Environment & secrets
 .env

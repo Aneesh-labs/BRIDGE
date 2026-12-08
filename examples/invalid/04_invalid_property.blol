@@ -1,0 +1,6 @@
+blol "0.1"
+
+EXPLAIN "Entropy" {
+  depth: ultra_advanced
+  model: "gemini-pro"
+}

@@ -1,0 +1,5 @@
+blol "0.9"
+
+DEFINE "Entropy" {
+  formal: true
+}

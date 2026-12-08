@@ -1,0 +1,111 @@
+"""Application configuration management using Pydantic and environment variables."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from dotenv import dotenv_values
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+class Settings(BaseModel):
+    """Validated application settings."""
+
+    app_name: str = Field(default="BRIDGE Backend", min_length=1)
+    environment: Literal["development", "testing", "production"] = "development"
+    debug: bool = False
+    api_prefix: str = "/api/v1"
+    api_version: str = "0.1.0"
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    # Database configuration (Stage 3, Cycle 2)
+    database_url: str | None = None
+    db_pool_size: int = Field(default=5, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_timeout: float = Field(default=30.0, gt=0.0)
+    db_echo: bool = False
+
+    @model_validator(mode="after")
+    def _validate_production_database(self) -> "Settings":
+        if self.environment == "production" and not self.database_url:
+            raise ValueError("DATABASE_URL is required when environment is 'production'.")
+        return self
+
+    @field_validator("api_prefix")
+    @classmethod
+    def _validate_api_prefix(cls, v: str) -> str:
+        if not v.startswith("/"):
+            raise ValueError("api_prefix must start with '/'")
+        return v.rstrip("/") or "/api/v1"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, v: str) -> str:
+        return v.upper() if isinstance(v, str) else v
+
+
+def _parse_bool(val: str | None, default: bool) -> bool:
+    if val is None:
+        return default
+    return val.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_cors(val: str | None) -> list[str] | None:
+    if val is None or not val.strip():
+        return None
+    return [item.strip() for item in val.split(",") if item.strip()]
+
+
+def load_settings(env_file: Path | str | None = ".env") -> Settings:
+    """Load settings from environment variables and an optional .env file."""
+    file_vars: dict[str, str] = {}
+    if env_file is not None:
+        path = Path(env_file)
+        if path.is_file():
+            raw = dotenv_values(path)
+            file_vars = {k: v for k, v in raw.items() if v is not None}
+
+    def get_val(key: str) -> str | None:
+        return os.environ.get(key, file_vars.get(key))
+
+    kwargs: dict[str, object] = {}
+    if (v := get_val("BRIDGE_APP_NAME")) is not None:
+        kwargs["app_name"] = v
+    if (v := get_val("BRIDGE_ENVIRONMENT")) is not None:
+        kwargs["environment"] = v
+    if (v := get_val("BRIDGE_DEBUG")) is not None:
+        kwargs["debug"] = _parse_bool(v, False)
+    if (v := get_val("BRIDGE_API_PREFIX")) is not None:
+        kwargs["api_prefix"] = v
+    if (v := get_val("BRIDGE_HOST")) is not None:
+        kwargs["host"] = v
+    if (v := get_val("BRIDGE_PORT")) is not None:
+        kwargs["port"] = int(v)
+    if (v := get_val("BRIDGE_LOG_LEVEL")) is not None:
+        kwargs["log_level"] = v
+    if (cors := _parse_cors(get_val("BRIDGE_CORS_ORIGINS"))) is not None:
+        kwargs["cors_origins"] = cors
+    if (v := get_val("DATABASE_URL") or get_val("BRIDGE_DATABASE_URL")) is not None:
+        kwargs["database_url"] = v
+    if (v := get_val("DB_POOL_SIZE")) is not None:
+        kwargs["db_pool_size"] = int(v)
+    if (v := get_val("DB_MAX_OVERFLOW")) is not None:
+        kwargs["db_max_overflow"] = int(v)
+    if (v := get_val("DB_POOL_TIMEOUT")) is not None:
+        kwargs["db_pool_timeout"] = float(v)
+    if (v := get_val("DB_ECHO")) is not None:
+        kwargs["db_echo"] = _parse_bool(v, False)
+
+    return Settings(**kwargs)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return load_settings()

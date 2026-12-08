@@ -1,9 +1,6 @@
 # CURRENT_STAGE.md
 
-- **Active Stage:** Stage 2 — Design, Implement and Verify BLOL
-- **Current Task:** Implementing BLOL v0.1 compiler foundation, registry, planner, vertical slice (`EXPLAIN`, `DEFINE`, `QUIZ`), session/event/storage contracts, and test suite.
+- **Active Stage:** Stage 3, Cycle 4 — Complete Learning Backend & Black-Box Audit
+- **Current Task:** Completed ContextRetrievalService, AssessmentService, RevisionPlanningService, LearningOrchestrator, E2E/adversarial tests, and Stage 3 final black-box audit.
 - **Immediate Next Steps:**
-  1. Finalize `docs/bridge-language/` specifications.
-  2. Implement `backend/app/bridge_language/` modules.
-  3. Build and run `backend/tests/bridge_language/` and `scripts/blol_health_check.py`.
-  4. Complete Stage 2 acceptance gate audit.
+  1. Await explicit approval before beginning Stage 4 (Gemini AI integration & model discovery).
