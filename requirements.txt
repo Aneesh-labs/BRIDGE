@@ -1,0 +1,9 @@
+# BRIDGE Backend & BLOL Dependencies
+lark==1.3.1
+pydantic==2.13.4
+sympy==1.14.0
+SQLAlchemy==2.1.4
+asyncpg>=0.30.0
+alembic>=1.14.0
+pytest==9.1.1
+pytest-cov==7.1.0

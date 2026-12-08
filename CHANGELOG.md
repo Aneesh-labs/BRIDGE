@@ -1,0 +1,32 @@
+# CHANGELOG.md
+
+## [Stage 3 - Cycle 4] - 2026-12-08
+### Added
+- `ContextRetrievalService`, `AssessmentService`, `RevisionPlanningService`, and `LearningOrchestrator`.
+- End-to-end learner workflow & adversarial black-box tests (`test_cycle4_e2e_adversarial.py`, 88 passed, 1 skipped).
+- Pre-Cycle-4 and Final Stage 3 black-box audits under `docs/audits/`.
+
+## [Stage 3 - Cycle 3] - 2026-12-08
+### Added
+- `LocalObjectStorage`, file validation (`validate_upload`), format extractors (`PDFExtractor`, `DOCXExtractor`, `TextMarkdownExtractor`, `ImageExtractor` + `TesseractOCRAdapter`), deterministic segmentation, versioned ULR (`schema.py`, `builder.py`, `validator.py`), `MaterialIngestionService`, and fail-closed `/api/v1/materials/*` routes.
+
+## [Stage 3 - Cycle 2] - 2026-12-08
+### Added
+- PostgreSQL + SQLAlchemy 2.x async infrastructure (`backend/app/db/base.py`, `session.py`, `models.py`).
+- Ownership-aware repositories (`backend/app/repositories/domain.py`) and `ObjectStorageInterface` (`backend/app/services/storage_service.py`).
+- Alembic configuration and `0001_initial_schema` migration (`alembic.ini`, `backend/alembic/`).
+- `GET /api/v1/health/ready` readiness endpoint and Cycle 2 unit/integration tests.
+
+## [Stage 3 - Cycle 1] - 2026-12-07
+### Added
+- FastAPI backend foundation under `backend/app/`: `main.py`, `core/config.py`, `core/logging.py`, `core/exceptions.py`, `schemas/common.py`, `middleware/request_id.py`, `api/router.py`, `api/routes/health.py`.
+- `.env.example` with safe placeholder configuration.
+- `backend/tests/test_health.py`, `test_config.py`, `test_exceptions.py` (13 new tests; 72 total passing).
+
+## [Stage 2] - 2026-12-07
+### Added
+- Formal BLOL v0.1 specification, grammar reference, type system, registry, execution, security, session/event, and storage docs under `docs/`.
+- `backend/app/bridge_language/`: `errors.py`, `types.py`, `ast.py`, `lexer.py`, `parser.py`, `registry.py`, `validator.py`, `planner.py`, `models.py`, `providers.py`, `storage.py`, `handlers.py`, `executor.py`.
+- `backend/tests/bridge_language/` test suite (50 tests, 94% statement coverage).
+- Forensic audit remediations (`BUG-003` task lifecycle state machine, `BUG-004` `RefExpr` option/target validation, `BUG-005` runtime `ArtifactHandle` type enforcement) and `[project]` metadata in `pyproject.toml`.
+- `scripts/blol_health_check.py` executable verification script.

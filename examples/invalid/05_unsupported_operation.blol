@@ -1,0 +1,5 @@
+blol "0.1"
+
+DERIVE concept("physics:entropy") {
+  verify_steps: true
+}

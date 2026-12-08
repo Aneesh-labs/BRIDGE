@@ -1,0 +1,4 @@
+blol "0.1"
+
+EXPLAIN "Entropy" {
+  depth: intermediate
