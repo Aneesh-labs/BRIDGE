@@ -1,4 +1,4 @@
-"""Gemini Developer API adapter implementing BLOL's AIProvider interface."""
+"""Gemini Developer API adapter with qualification, fallback, and circuit breaker."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from ..bridge_language.errors import ProviderError
 from ..bridge_language.providers import AIProvider
 from .gemini_registry import (
     CredentialSource,
+    DiscoveredModel,
     GeminiModelRegistry,
     ModelFamily,
     ModelFamilyPolicy,
@@ -29,6 +30,7 @@ logger = logging.getLogger("bridge.ai.gemini")
 
 @dataclass(frozen=True)
 class ProviderCallMetadata:
+    requested_model: str | None
     model_id: str
     model_family: ModelFamily
     prompt_id: str
@@ -37,6 +39,9 @@ class ProviderCallMetadata:
     input_tokens: int | None
     output_tokens: int | None
     duration_ms: float
+    fallback_attempted: bool = False
+    fallback_reason: str | None = None
+    attempts: int = 1
 
 
 def _redact(text: str, secret: str) -> str:
@@ -83,7 +88,7 @@ def _check_safety_or_empty(response: Any, operation: str) -> str:
 
 
 class GeminiAIProvider(AIProvider):
-    """Server-side Gemini Developer API provider using `google-genai`."""
+    """Server-side Gemini Developer API provider with automatic fallback."""
 
     def __init__(
         self,
@@ -91,9 +96,10 @@ class GeminiAIProvider(AIProvider):
         api_key: SecretStr | str | None,
         credential_source: CredentialSource = "bridge_managed",
         preferred_model: str | None = None,
-        family_policy: ModelFamilyPolicy = "any_compatible",
+        family_policy: ModelFamilyPolicy = "gemini_only",
         timeout_seconds: float = 30.0,
-        max_retries: int = 2,
+        max_retries: int = 1,
+        max_fallback_candidates: int = 3,
         max_output_tokens: int = 2048,
         grounding_mode: GroundingMode | None = None,
         registry: GeminiModelRegistry | None = None,
@@ -105,16 +111,15 @@ class GeminiAIProvider(AIProvider):
             else (api_key or "")
         ).strip()
         if not raw_key:
-            raise ProviderError(
-                "Gemini API key is not configured.",
-                code="BLOL-A004",
-            )
+            raise ProviderError("Gemini API key is not configured.", code="BLOL-A004")
+
         self._secret_key = raw_key
         self.credential_source = credential_source
         self._preferred_model = preferred_model
         self._family_policy: ModelFamilyPolicy = family_policy
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
+        self._max_fallback_candidates = max_fallback_candidates
         self._max_output_tokens = max_output_tokens
         self._grounding_mode = grounding_mode
         self.registry = registry or GeminiModelRegistry()
@@ -129,23 +134,30 @@ class GeminiAIProvider(AIProvider):
         return f"gemini_{self.credential_source}"
 
     def discover(self) -> list[str]:
-        models = self.registry.discover_models(self._client)
-        return [m.model_id for m in models]
+        return [m.model_id for m in self.registry.discover_models(self._client)]
 
-    def _prepare_request(
+    def _get_candidates(
         self,
-        operation: str,
-        task_input: dict[str, Any],
         required_capabilities: tuple[str, ...],
-    ) -> tuple[Any, Any, genai_types.GenerateContentConfig]:
+    ) -> list[DiscoveredModel]:
         if not self.registry.list_models():
             self.registry.discover_models(self._client)
 
-        selected = self.registry.select_model(
+        candidates = self.registry.get_ranked_candidates(
             required_capabilities=required_capabilities,
-            preferred_model=self._preferred_model,
             family_policy=self._family_policy,
+            preferred_model=self._preferred_model,
         )
+        if not candidates:
+            raise ProviderError(
+                f"No eligible model available under policy={self._family_policy!r}.",
+                code="BLOL-A003",
+            )
+        return candidates[: self._max_fallback_candidates]
+
+    def _build_config_and_prompt(
+        self, operation: str, task_input: dict[str, Any]
+    ) -> tuple[Any, genai_types.GenerateContentConfig]:
         built = build_operation_prompt(
             operation,
             task_input,
@@ -156,16 +168,19 @@ class GeminiAIProvider(AIProvider):
             response_mime_type="application/json",
             max_output_tokens=self._max_output_tokens,
         )
-        return selected, built, config
+        return built, config
 
     def _parse_response(
         self,
         response: Any,
         *,
         operation: str,
-        selected: Any,
+        selected: DiscoveredModel,
         built: Any,
         started: float,
+        fallback_attempted: bool,
+        fallback_reason: str | None,
+        attempts: int,
     ) -> tuple[dict[str, Any], str]:
         raw_text = _check_safety_or_empty(response, operation)
         parsed = json.loads(raw_text)
@@ -175,8 +190,11 @@ class GeminiAIProvider(AIProvider):
                 code="BLOL-A005",
                 operation=operation,
             )
+        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
         in_tok, out_tok = _extract_tokens(response)
+        self.registry.record_success(selected.model_id, duration_ms)
         self.last_metadata = ProviderCallMetadata(
+            requested_model=self._preferred_model,
             model_id=selected.model_id,
             model_family=selected.model_family,
             prompt_id=built.prompt_id,
@@ -184,7 +202,10 @@ class GeminiAIProvider(AIProvider):
             grounding_mode=built.grounding_mode,
             input_tokens=in_tok,
             output_tokens=out_tok,
-            duration_ms=round((time.perf_counter() - started) * 1000.0, 2),
+            duration_ms=duration_ms,
+            fallback_attempted=fallback_attempted,
+            fallback_reason=fallback_reason,
+            attempts=attempts,
         )
         return parsed, selected.model_id
 
@@ -195,58 +216,68 @@ class GeminiAIProvider(AIProvider):
         task_input: dict[str, Any],
         required_capabilities: tuple[str, ...],
     ) -> tuple[dict[str, Any], str]:
-        selected, built, config = self._prepare_request(
-            operation, task_input, required_capabilities
-        )
-        last_exc: Exception | None = None
-        for attempt in range(self._max_retries + 1):
-            started = time.perf_counter()
-            try:
-                response = self._client.models.generate_content(
-                    model=selected.model_id,
-                    contents=built.user_prompt,
-                    config=config,
-                )
-                return self._parse_response(
-                    response,
-                    operation=operation,
-                    selected=selected,
-                    built=built,
-                    started=started,
-                )
-            except ProviderError:
-                raise
-            except genai_errors.APIError as exc:
-                last_exc = exc
-                if self._should_retry_api_error(exc, attempt, operation):
-                    time.sleep(0.1 * (attempt + 1))
-                    continue
-            except TimeoutError as exc:
-                last_exc = exc
-                if attempt < self._max_retries:
-                    continue
-                raise ProviderError(
-                    f"Gemini request timed out during {operation}.",
-                    code="BLOL-A002",
-                    operation=operation,
-                ) from exc
-            except json.JSONDecodeError as exc:
-                raise ProviderError(
-                    f"Gemini returned invalid JSON for {operation}.",
-                    code="BLOL-A005",
-                    operation=operation,
-                ) from exc
-            except Exception as exc:
-                safe_msg = _redact(str(exc), self._secret_key)
-                logger.warning("Gemini call failed (%s): %s", type(exc).__name__, safe_msg)
-                raise ProviderError(
-                    f"Gemini provider error ({type(exc).__name__}).",
-                    code="BLOL-A001",
-                    operation=operation,
-                ) from exc
+        candidates = self._get_candidates(required_capabilities)
+        built, config = self._build_config_and_prompt(operation, task_input)
+
+        total_attempts = 0
+        fallback_reason: str | None = None
+
+        for cand_idx, selected in enumerate(candidates):
+            for attempt in range(self._max_retries + 1):
+                total_attempts += 1
+                started = time.perf_counter()
+                try:
+                    response = self._client.models.generate_content(
+                        model=selected.model_id,
+                        contents=built.user_prompt,
+                        config=config,
+                    )
+                    return self._parse_response(
+                        response,
+                        operation=operation,
+                        selected=selected,
+                        built=built,
+                        started=started,
+                        fallback_attempted=cand_idx > 0,
+                        fallback_reason=fallback_reason,
+                        attempts=total_attempts,
+                    )
+                except ProviderError:
+                    # Safety block (BLOL-A007) or non-object JSON: do NOT fallback
+                    raise
+                except genai_errors.APIError as exc:
+                    action, reason = self._classify_api_error(exc, selected.model_id, operation)
+                    if action == "fail_fast":
+                        raise ProviderError(reason, code="BLOL-A004", operation=operation) from exc
+                    if action == "fallback_immediately":
+                        fallback_reason = reason
+                        break
+                    if attempt < self._max_retries:
+                        time.sleep(0.1 * (attempt + 1))
+                        continue
+                    fallback_reason = reason
+                    break
+                except TimeoutError:
+                    self.registry.record_failure(selected.model_id, "TimeoutError")
+                    if attempt < self._max_retries:
+                        continue
+                    fallback_reason = "TimeoutError"
+                    break
+                except json.JSONDecodeError as exc:
+                    raise ProviderError(
+                        f"Gemini returned invalid JSON for {operation}.",
+                        code="BLOL-A005",
+                        operation=operation,
+                    ) from exc
+                except Exception as exc:
+                    safe_msg = _redact(str(exc), self._secret_key)
+                    logger.warning("Gemini call failed (%s): %s", type(exc).__name__, safe_msg)
+                    self.registry.record_failure(selected.model_id, type(exc).__name__)
+                    fallback_reason = type(exc).__name__
+                    break
 
         raise ProviderError(
-            f"Gemini request failed after retries ({type(last_exc).__name__}).",
+            f"All {len(candidates)} candidate model(s) failed for {operation} (last reason: {fallback_reason}).",
             code="BLOL-A001",
             operation=operation,
         )
@@ -258,86 +289,88 @@ class GeminiAIProvider(AIProvider):
         task_input: dict[str, Any],
         required_capabilities: tuple[str, ...],
     ) -> tuple[dict[str, Any], str]:
-        """Non-blocking async generation using `client.aio.models.generate_content`."""
-        selected, built, config = self._prepare_request(
-            operation, task_input, required_capabilities
-        )
-        last_exc: Exception | None = None
-        for attempt in range(self._max_retries + 1):
-            started = time.perf_counter()
-            try:
-                response = await self._client.aio.models.generate_content(
-                    model=selected.model_id,
-                    contents=built.user_prompt,
-                    config=config,
-                )
-                return self._parse_response(
-                    response,
-                    operation=operation,
-                    selected=selected,
-                    built=built,
-                    started=started,
-                )
-            except ProviderError:
-                raise
-            except genai_errors.APIError as exc:
-                last_exc = exc
-                if self._should_retry_api_error(exc, attempt, operation):
-                    await asyncio.sleep(0.1 * (attempt + 1))
-                    continue
-            except TimeoutError as exc:
-                last_exc = exc
-                if attempt < self._max_retries:
-                    continue
-                raise ProviderError(
-                    f"Gemini request timed out during {operation}.",
-                    code="BLOL-A002",
-                    operation=operation,
-                ) from exc
-            except json.JSONDecodeError as exc:
-                raise ProviderError(
-                    f"Gemini returned invalid JSON for {operation}.",
-                    code="BLOL-A005",
-                    operation=operation,
-                ) from exc
-            except Exception as exc:
-                safe_msg = _redact(str(exc), self._secret_key)
-                logger.warning("Gemini async call failed (%s): %s", type(exc).__name__, safe_msg)
-                raise ProviderError(
-                    f"Gemini provider error ({type(exc).__name__}).",
-                    code="BLOL-A001",
-                    operation=operation,
-                ) from exc
+        """Non-blocking async generation with automatic fallback."""
+        candidates = self._get_candidates(required_capabilities)
+        built, config = self._build_config_and_prompt(operation, task_input)
+
+        total_attempts = 0
+        fallback_reason: str | None = None
+
+        for cand_idx, selected in enumerate(candidates):
+            for attempt in range(self._max_retries + 1):
+                total_attempts += 1
+                started = time.perf_counter()
+                try:
+                    response = await self._client.aio.models.generate_content(
+                        model=selected.model_id,
+                        contents=built.user_prompt,
+                        config=config,
+                    )
+                    return self._parse_response(
+                        response,
+                        operation=operation,
+                        selected=selected,
+                        built=built,
+                        started=started,
+                        fallback_attempted=cand_idx > 0,
+                        fallback_reason=fallback_reason,
+                        attempts=total_attempts,
+                    )
+                except ProviderError:
+                    raise
+                except genai_errors.APIError as exc:
+                    action, reason = self._classify_api_error(exc, selected.model_id, operation)
+                    if action == "fail_fast":
+                        raise ProviderError(reason, code="BLOL-A004", operation=operation) from exc
+                    if action == "fallback_immediately":
+                        fallback_reason = reason
+                        break
+                    if attempt < self._max_retries:
+                        await asyncio.sleep(0.1 * (attempt + 1))
+                        continue
+                    fallback_reason = reason
+                    break
+                except TimeoutError:
+                    self.registry.record_failure(selected.model_id, "TimeoutError")
+                    if attempt < self._max_retries:
+                        continue
+                    fallback_reason = "TimeoutError"
+                    break
+                except json.JSONDecodeError as exc:
+                    raise ProviderError(
+                        f"Gemini returned invalid JSON for {operation}.",
+                        code="BLOL-A005",
+                        operation=operation,
+                    ) from exc
+                except Exception as exc:
+                    safe_msg = _redact(str(exc), self._secret_key)
+                    logger.warning("Gemini async call failed (%s): %s", type(exc).__name__, safe_msg)
+                    self.registry.record_failure(selected.model_id, type(exc).__name__)
+                    fallback_reason = type(exc).__name__
+                    break
 
         raise ProviderError(
-            f"Gemini async request failed after retries ({type(last_exc).__name__}).",
+            f"All {len(candidates)} candidate model(s) failed for {operation} (last reason: {fallback_reason}).",
             code="BLOL-A001",
             operation=operation,
         )
 
-    def _should_retry_api_error(
-        self, exc: genai_errors.APIError, attempt: int, operation: str
-    ) -> bool:
+    def _classify_api_error(
+        self, exc: genai_errors.APIError, model_id: str, operation: str
+    ) -> tuple[str, str]:
         status_code = getattr(exc, "code", None)
-        safe_msg = _redact(str(exc), self._secret_key)
         if status_code in {401, 403}:
-            raise ProviderError(
-                "Gemini authentication failed.",
-                code="BLOL-A004",
-                operation=operation,
-            ) from exc
+            return "fail_fast", "Gemini authentication failed."
+        if status_code == 400:
+            return "fail_fast", f"Invalid Gemini request for {operation}."
+        if status_code == 404:
+            self.registry.record_failure(model_id, "404 NOT_FOUND", unavailable=True)
+            return "fallback_immediately", "404 NOT_FOUND"
         if status_code == 429:
-            if attempt < self._max_retries:
-                return True
-            raise ProviderError(
-                "Gemini rate limit or quota exceeded.",
-                code="BLOL-A006",
-                operation=operation,
-            ) from exc
-        if status_code in {500, 502, 503, 504} and attempt < self._max_retries:
-            return True
-        raise ProviderError(
-            f"Gemini API error: {safe_msg}",
-            code="BLOL-A001",
-            operation=operation,
-        ) from exc
+            self.registry.record_failure(model_id, "429 RATE_LIMIT")
+            return "retry_then_fallback", "429 RATE_LIMIT"
+        if status_code in {500, 502, 503, 504}:
+            self.registry.record_failure(model_id, f"{status_code} SERVER_ERROR")
+            return "retry_then_fallback", f"{status_code} SERVER_ERROR"
+        safe_msg = _redact(str(exc), self._secret_key)
+        return "fail_fast", f"Gemini API error: {safe_msg}"

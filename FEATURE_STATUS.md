@@ -63,6 +63,6 @@
 | Feature / Component | Status | Notes |
 |---|---|---|
 | Gemini Config (`GEMINI_API_KEY` `SecretStr`) | COMPLETE | `.env.example` placeholder; never logged |
-| Dynamic Model Discovery (`ai/gemini_registry.py`) | COMPLETE | Uses `client.models.list()` |
-| `GeminiAIProvider` (`ai/gemini_provider.py`) | COMPLETE | `HttpOptions` timeout, async `aio`, token tracking, `BLOL-A007` safety |
+| Dynamic Model Discovery (`ai/gemini_registry.py`) | COMPLETE | Qualification probes, ranking, circuit breaker, `gemini_only` |
+| `GeminiAIProvider` (`ai/gemini_provider.py`) | COMPLETE | Automatic fallback, `HttpOptions` timeout, async `aio`, token tracking |
 | Educational Prompt System (`ai/prompts/`) | COMPLETE | `EXPLAIN`/`DEFINE`/`QUIZ` v1.0.0, grounding modes, eval harness |

@@ -1,5 +1,10 @@
 # CHANGELOG.md
 
+## [Stage 4 - Unit 4.1.2] - 2026-12-08
+### Added
+- Model qualification probes, deterministic ranking, circuit-breaker cooldowns, and automatic fallback in `GeminiModelRegistry` and `GeminiAIProvider`.
+- `docs/ai/google-model-research.md`, `docs/ai/model-registry-and-fallback.md`, and `backend/tests/test_fallback_unit4_1_2.py`.
+
 ## [Stage 4 - Unit 4.1.1] - 2026-12-08
 ### Added
 - Reusable educational prompt architecture (`backend/app/ai/prompts/`: `system.py`, `templates.py`, `examples.py`, `eval_harness.py`) and `docs/ai/prompt-engineering.md`.
