@@ -99,7 +99,7 @@ class GeminiAIProvider(AIProvider):
         family_policy: ModelFamilyPolicy = "gemini_only",
         timeout_seconds: float = 30.0,
         max_retries: int = 1,
-        max_fallback_candidates: int = 3,
+        max_fallback_candidates: int = 10,
         max_output_tokens: int = 2048,
         grounding_mode: GroundingMode | None = None,
         registry: GeminiModelRegistry | None = None,

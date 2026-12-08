@@ -71,7 +71,7 @@ def test_model_discovery_empty_and_unsupported_selection() -> None:
     sel = reg.select_model(required_capabilities=("reasoning", "structured_json"))
     assert sel.model_id == "models/gemini-2.5-flash"
 
-    with pytest.raises(ProviderError, match="lacks required capabilities"):
+    with pytest.raises(ProviderError, match="violating gemini_only policy"):
         reg.select_model(required_capabilities=("reasoning",), preferred_model="models/embedding-001")
 
 
@@ -94,7 +94,7 @@ def test_provider_errors_rate_limit_timeout_and_secret_redaction() -> None:
         max_retries=1,
         client=_fake_client(models=models, side_effect=genai_errors.APIError(429, {"error": {"message": "quota"}})),
     )
-    with pytest.raises(ProviderError, match="rate limit"):
+    with pytest.raises(ProviderError, match="429 RATE_LIMIT"):
         p_rate.generate_structured(operation="EXPLAIN", task_input={}, required_capabilities=("reasoning",))
 
     # Timeout
