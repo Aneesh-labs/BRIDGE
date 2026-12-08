@@ -17,7 +17,12 @@ class _SamplePayload(BaseModel):
 
 def _build_test_app(environment: str = "production") -> TestClient:
     db_url = "postgresql+asyncpg://user:pass@localhost:5432/bridge" if environment == "production" else None
-    settings = Settings(environment=environment, log_level="CRITICAL", database_url=db_url)
+    settings = Settings(
+        environment=environment,
+        log_level="CRITICAL",
+        database_url=db_url,
+        jwt_secret_key="prod-test-secret",
+    )
     app = create_app(settings)
     router = APIRouter()
 
