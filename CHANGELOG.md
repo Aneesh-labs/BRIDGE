@@ -1,5 +1,11 @@
 # CHANGELOG.md
 
+## [Stage 4 - Unit 4.1] - 2026-12-08
+### Added
+- `google-genai` SDK integration: `GeminiModelRegistry` and `GeminiAIProvider` (`backend/app/ai/`).
+- `GEMINI_API_KEY` (`SecretStr`) configuration in `core/config.py` and `.env.example`.
+- `docs/ai-architecture.md` and `backend/tests/test_gemini_unit4_1.py`.
+
 ## [Stage 3 - Cycle 4] - 2026-12-08
 ### Added
 - `ContextRetrievalService`, `AssessmentService`, `RevisionPlanningService`, and `LearningOrchestrator`.

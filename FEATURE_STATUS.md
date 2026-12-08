@@ -57,3 +57,11 @@
 | Revision Planner (`services/revision_planner.py`) | COMPLETE | Deterministic schedule + validation |
 | Learning Orchestrator (`services/learning_orchestrator.py`) | COMPLETE | Connects ULR -> BLOL (`EXPLAIN`/`DEFINE`/`QUIZ`) |
 | Stage 3 Final Black-Box Audit (`docs/audits/`) | COMPLETE | `88 passed, 1 skipped` (live PG unverified) |
+
+## Stage 4, Unit 4.1 — Gemini API Access Engineering
+
+| Feature / Component | Status | Notes |
+|---|---|---|
+| Gemini Config (`GEMINI_API_KEY` `SecretStr`) | COMPLETE | `.env.example` placeholder; never logged |
+| Dynamic Model Discovery (`ai/gemini_registry.py`) | COMPLETE | Uses `client.models.list()` |
+| `GeminiAIProvider` (`ai/gemini_provider.py`) | COMPLETE | Mocked tests pass; live API gated on `GEMINI_API_KEY` |

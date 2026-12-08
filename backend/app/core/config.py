@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
 
 class Settings(BaseModel):
@@ -30,6 +30,12 @@ class Settings(BaseModel):
     db_max_overflow: int = Field(default=10, ge=0, le=100)
     db_pool_timeout: float = Field(default=30.0, gt=0.0)
     db_echo: bool = False
+
+    # Gemini Developer API configuration (Stage 4, Unit 4.1)
+    gemini_api_key: SecretStr | None = None
+    gemini_default_model: str | None = None
+    gemini_timeout_seconds: float = Field(default=30.0, gt=0.0)
+    gemini_max_retries: int = Field(default=2, ge=0, le=5)
 
     @model_validator(mode="after")
     def _validate_production_database(self) -> "Settings":
@@ -101,6 +107,14 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         kwargs["db_pool_timeout"] = float(v)
     if (v := get_val("DB_ECHO")) is not None:
         kwargs["db_echo"] = _parse_bool(v, False)
+    if (v := get_val("GEMINI_API_KEY")) is not None and v.strip():
+        kwargs["gemini_api_key"] = SecretStr(v.strip())
+    if (v := get_val("GEMINI_DEFAULT_MODEL")) is not None and v.strip():
+        kwargs["gemini_default_model"] = v.strip()
+    if (v := get_val("GEMINI_TIMEOUT_SECONDS")) is not None:
+        kwargs["gemini_timeout_seconds"] = float(v)
+    if (v := get_val("GEMINI_MAX_RETRIES")) is not None:
+        kwargs["gemini_max_retries"] = int(v)
 
     return Settings(**kwargs)
 
