@@ -1,5 +1,10 @@
 # CHANGELOG.md
 
+## [Stage 4 - Unit 4.1.1] - 2026-12-08
+### Added
+- Reusable educational prompt architecture (`backend/app/ai/prompts/`: `system.py`, `templates.py`, `examples.py`, `eval_harness.py`) and `docs/ai/prompt-engineering.md`.
+- `GeminiAIProvider` refinements: `HttpOptions` timeout, `agenerate_structured` async support, `ProviderCallMetadata` token/latency tracking, `BLOL-A007` safety-block error, and `gemini_only` model-family policy.
+
 ## [Stage 4 - Unit 4.1] - 2026-12-08
 ### Added
 - `google-genai` SDK integration: `GeminiModelRegistry` and `GeminiAIProvider` (`backend/app/ai/`).

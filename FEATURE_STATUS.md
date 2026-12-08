@@ -64,4 +64,5 @@
 |---|---|---|
 | Gemini Config (`GEMINI_API_KEY` `SecretStr`) | COMPLETE | `.env.example` placeholder; never logged |
 | Dynamic Model Discovery (`ai/gemini_registry.py`) | COMPLETE | Uses `client.models.list()` |
-| `GeminiAIProvider` (`ai/gemini_provider.py`) | COMPLETE | Mocked tests pass; live API gated on `GEMINI_API_KEY` |
+| `GeminiAIProvider` (`ai/gemini_provider.py`) | COMPLETE | `HttpOptions` timeout, async `aio`, token tracking, `BLOL-A007` safety |
+| Educational Prompt System (`ai/prompts/`) | COMPLETE | `EXPLAIN`/`DEFINE`/`QUIZ` v1.0.0, grounding modes, eval harness |

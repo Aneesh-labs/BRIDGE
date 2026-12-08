@@ -47,7 +47,7 @@ def test_missing_and_valid_gemini_config(monkeypatch, tmp_path) -> None:
 def test_model_discovery_empty_and_unsupported_selection() -> None:
     reg = GeminiModelRegistry()
     assert reg.discover_models(_fake_client(models=[])) == []
-    with pytest.raises(ProviderError, match="No discovered Gemini model"):
+    with pytest.raises(ProviderError, match="No discovered model"):
         reg.select_model(required_capabilities=("reasoning",))
 
     models = [
