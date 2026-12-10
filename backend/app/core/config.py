@@ -41,6 +41,18 @@ class Settings(BaseModel):
     jwt_secret_key: SecretStr = Field(default=SecretStr("dev-insecure-jwt-secret-change-in-prod"))
     jwt_expire_minutes: int = Field(default=60, ge=5, le=10080)
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, v: str | None) -> str | None:
+        if not isinstance(v, str) or not v.strip():
+            return v
+        url = v.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+asyncpg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + url[len("postgresql://") :]
+        return url
+
     @model_validator(mode="after")
     def _validate_production_database(self) -> "Settings":
         if self.environment == "production" and not self.database_url:
