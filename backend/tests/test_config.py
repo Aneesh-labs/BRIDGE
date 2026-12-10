@@ -54,3 +54,15 @@ def test_load_settings_from_env_file_and_env_override(
 def test_invalid_configuration_is_rejected(kwargs: dict) -> None:
     with pytest.raises((ValidationError, ValueError)):
         Settings(**kwargs)
+
+
+def test_environment_var_fallback_sets_production(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("BRIDGE_ENVIRONMENT", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost:5432/bridge")
+    monkeypatch.setenv("BRIDGE_JWT_SECRET_KEY", "prod-secret-key")
+    settings = load_settings(env_file=tmp_path / "none.env")
+    assert settings.environment == "production"
+    assert settings.database_url == "postgresql+asyncpg://u:p@localhost:5432/bridge"
