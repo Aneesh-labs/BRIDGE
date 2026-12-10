@@ -66,3 +66,12 @@
 | Dynamic Model Discovery (`ai/gemini_registry.py`) | COMPLETE | Qualification probes, ranking, circuit breaker, `gemini_only` |
 | `GeminiAIProvider` (`ai/gemini_provider.py`) | COMPLETE | Automatic fallback, `HttpOptions` timeout, async `aio`, token tracking |
 | Educational Prompt System (`ai/prompts/`) | COMPLETE | `EXPLAIN`/`DEFINE`/`QUIZ` v1.0.0, grounding modes, eval harness |
+
+## Stage 5.1 — Frontend Foundation
+
+| Feature / Component | Status | Notes |
+|---|---|---|
+| Vue 3 + Vite + TS + Pinia + Router (`frontend/`) | COMPLETE | `typecheck`, `lint`, `vitest`, `vite build` pass |
+| Design Tokens (`frontend/src/styles/tokens.css`) | COMPLETE | `#F7F8F7`, `#347D78`, Inter, responsive |
+| 8 Routes (`/`, `/login`, `/register`, `/materials`, `/library`, `/practice`, `/revision`, `/settings`) | COMPLETE | Dashboard checks `/api/v1/health`; others are Stage 5.2 placeholders |
+| Vercel Frontend Config (`frontend/vercel.json`) | COMPLETE | Set Vercel Root Directory to `frontend` |

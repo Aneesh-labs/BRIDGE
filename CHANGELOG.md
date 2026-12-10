@@ -1,5 +1,11 @@
 # CHANGELOG.md
 
+## [Stage 5.1] - 2026-12-10
+### Added
+- Vue 3 + TypeScript + Vite + Pinia + Vue Router foundation in `frontend/` (`VITE_API_BASE_URL=https://bridge-1-dsz5.onrender.com/api/v1`).
+- Design tokens (`#F7F8F7`, `#347D78`, Inter), `AppShell`, `DashboardView` (`/api/v1/health` check), 7 placeholder views, ESLint, and Vitest tests.
+- Removed `[tool.vercel]` Python entrypoint from `pyproject.toml` and configured `frontend/vercel.json` for `npm run build` -> `dist`.
+
 ## [Stage 4 - Unit 4.1.2] - 2026-12-08
 ### Added
 - Model qualification probes, deterministic ranking, circuit-breaker cooldowns, and automatic fallback in `GeminiModelRegistry` and `GeminiAIProvider`.

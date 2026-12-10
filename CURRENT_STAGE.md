@@ -1,6 +1,7 @@
 # CURRENT_STAGE.md
 
-- **Active Stage:** Stage 4, Unit 4.1.2 — Model Discovery, Qualification & Intelligent Fallback
-- **Current Task:** Completed `GeminiModelRegistry` qualification/ranking/circuit-breaker, automatic fallback in `GeminiAIProvider`, and `docs/ai/google-model-research.md` + `model-registry-and-fallback.md`.
+- **Active Stage:** Stage 5.1 — Frontend Foundation (Vue 3 + TypeScript + Vite)
+- **Current Task:** Completed Vue 3 + Vite + Pinia + Vue Router scaffold in `frontend/`, design tokens (`#F7F8F7`, `#347D78`, Inter), `VITE_API_BASE_URL` config, 8 routes, Vitest tests, and Vercel `frontend/` build config.
 - **Immediate Next Steps:**
-  1. Verify live `GEMINI_API_KEY` integration when a key is provided, then proceed to Unit 4.2.
+  1. Set Vercel **Root Directory** to `frontend` in Vercel Project Settings.
+  2. Proceed to Stage 5.2 (Auth & Material Upload UI) after approval.
