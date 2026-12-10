@@ -13,3 +13,6 @@ dependencies = [
 pythonpath = ["backend"]
 testpaths = ["backend/tests"]
 addopts = "-ra"
+
+[tool.vercel]
+entrypoint = "backend.app.main:app"
