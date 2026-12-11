@@ -1,7 +1,7 @@
 # CURRENT_STAGE.md
 
-- **Active Stage:** Stage 5.1 — Frontend Foundation (Vue 3 + TypeScript + Vite)
-- **Current Task:** Completed Vue 3 + Vite + Pinia + Vue Router scaffold in `frontend/`, design tokens (`#F7F8F7`, `#347D78`, Inter), `VITE_API_BASE_URL` config, 8 routes, Vitest tests, and Vercel `frontend/` build config.
+- **Active Stage:** Stage 5.2 — Premium Frontend Experience & Learner Workspace
+- **Current Task:** Completed editorial Deep Forest + Warm Amber workspace redesign (`#173F38`, `#236B5E`, `#F7F7F2`, `#E6A65D`), responsive collapsible sidebar & mobile drawer, hero banner with `01`/`02` illustrated cards, KaTeX math rendering (`KatexFormula.vue`), real auth (`/login`, `/register`, `/auth/me`) and material upload (`/materials/upload`) integration, and browser visual QA.
 - **Immediate Next Steps:**
-  1. Set Vercel **Root Directory** to `frontend` in Vercel Project Settings.
-  2. Proceed to Stage 5.2 (Auth & Material Upload UI) after approval.
+  1. Push `main` to `origin` (`Aneesh-labs/aneeshbridge`) and redeploy Render (with CORS + Neon SSL fixes) and Vercel (`Root Directory: frontend`).
+  2. Proceed to Stage 5.3 (Live ULR list/query endpoints & interactive BLOL Quiz/Explain backend integration).

@@ -1,40 +1,71 @@
 :root {
-  /* Colours */
-  --color-bg: #f7f8f7;
+  /* BRIDGE Editorial Palette */
+  --color-bg: #f7f7f2;
   --color-surface: #ffffff;
-  --color-surface-muted: #eff2f1;
-  --color-primary: #347d78;
-  --color-primary-hover: #296561;
-  --color-text: #16201f;
-  --color-text-muted: #52605e;
-  --color-border: #dbe1df;
+  --color-surface-muted: #efefe8;
+  --color-surface-subtle: #f3f3ec;
+
+  --color-primary: #236b5e;
+  --color-primary-hover: #1b554b;
+  --color-primary-soft: #e3f0ed;
+  --color-forest: #173f38;
+  --color-forest-deep: #112f2a;
+
+  --color-accent: #e6a65d;
+  --color-accent-hover: #d89548;
+  --color-accent-soft: #f6dfc2;
+
+  --color-text: #202923;
+  --color-text-muted: #5b665e;
+  --color-text-subtle: #737c75;
+  --color-border: #e1e3dc;
+  --color-border-strong: #cdd1c7;
+
   --color-success: #1f7a4c;
-  --color-warning: #a16207;
-  --color-error: #b91c1c;
+  --color-success-soft: #e6f4ec;
+  --color-warning: #9a5b13;
+  --color-warning-soft: #fbf0e1;
+  --color-error: #b42318;
+  --color-error-soft: #fdecec;
 
   /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
   --text-2xl: 1.75rem;
+  --text-3xl: 2.125rem;
 
   /* Spacing */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
+  --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
+  --space-10: 2.5rem;
 
   /* Radii & Shadows */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --shadow-sm: 0 1px 2px rgba(22, 32, 31, 0.06);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgba(23, 63, 56, 0.05);
+  --shadow-md: 0 6px 20px rgba(23, 63, 56, 0.07);
 
   /* Layout */
-  --sidebar-width: 236px;
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 76px;
+  --topbar-height: 64px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
 }

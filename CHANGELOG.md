@@ -1,5 +1,13 @@
 # CHANGELOG.md
 
+## [Stage 5.2] - 2026-12-11
+### Added
+- Editorial Deep Forest & Warm Amber design system (`#173F38`, `#236B5E`, `#F7F7F2`, `#E6A65D`) across `frontend/src/styles/tokens.css` and `global.css`.
+- Redesigned `AppShell.vue` with collapsible sidebar, mobile navigation drawer, top search/status/notifications/profile bar, help modal, and `ToastContainer.vue`.
+- Redesigned `DashboardView.vue` with editorial hero banner, `01 Knowledge Library` / `02 Practice & Revision` illustrated cards, honest empty-state metrics, adaptive pathway rows, quick actions, `My Materials`, and `System Health`.
+- Integrated `katex` via `KatexFormula.vue` across `LibraryView.vue`, `ExploreView.vue` (`/explore`), and `PracticeView.vue`.
+- Wired `LoginView.vue`, `RegisterView.vue`, `MaterialsView.vue`, and `SettingsView.vue` to `/api/v1/auth/*`, `/api/v1/materials/*`, and `/api/v1/health/ready`.
+
 ## [Stage 5.1] - 2026-12-10
 ### Added
 - Vue 3 + TypeScript + Vite + Pinia + Vue Router foundation in `frontend/` (`VITE_API_BASE_URL=https://bridge-1-dsz5.onrender.com/api/v1`).
