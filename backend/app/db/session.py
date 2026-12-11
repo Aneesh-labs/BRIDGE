@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Request
 from sqlalchemy import text
@@ -17,6 +20,43 @@ from ..core.config import Settings
 from ..core.exceptions import AppException
 
 
+logger = logging.getLogger(__name__)
+
+_LIBPQ_SSL_MODE_MAP: dict[str, str | bool] = {
+    "disable": False,
+    "allow": "allow",
+    "prefer": "prefer",
+    "require": "require",
+    "verify-ca": "verify-ca",
+    "verify-full": "verify-full",
+}
+
+
+def prepare_asyncpg_url_and_connect_args(url: str) -> tuple[str, dict[str, Any]]:
+    """Strip libpq-only query params (sslmode, channel_binding) and map SSL for asyncpg."""
+    parts = urlsplit(url)
+    if not parts.query:
+        return url, {}
+
+    connect_args: dict[str, Any] = {}
+    filtered_params: list[tuple[str, str]] = []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        lower_key = key.lower()
+        if lower_key == "sslmode":
+            mapped = _LIBPQ_SSL_MODE_MAP.get(value.strip().lower())
+            if mapped is not None:
+                connect_args["ssl"] = mapped
+        elif lower_key == "channel_binding":
+            # libpq-only parameter; asyncpg.connect() rejects it with TypeError
+            continue
+        else:
+            filtered_params.append((key, value))
+
+    clean_query = urlencode(filtered_params)
+    clean_url = urlunsplit((parts.scheme, parts.netloc, parts.path, clean_query, parts.fragment))
+    return clean_url, connect_args
+
+
 class DatabaseManager:
     """Manages the async SQLAlchemy engine and session factory."""
 
@@ -26,13 +66,15 @@ class DatabaseManager:
         self.session_factory: async_sessionmaker[AsyncSession] | None = None
 
         if settings.database_url:
+            clean_url, connect_args = prepare_asyncpg_url_and_connect_args(settings.database_url)
             self.engine = create_async_engine(
-                settings.database_url,
+                clean_url,
                 pool_size=settings.db_pool_size,
                 max_overflow=settings.db_max_overflow,
                 pool_timeout=settings.db_pool_timeout,
                 echo=settings.db_echo,
                 pool_pre_ping=True,
+                connect_args=connect_args,
             )
             self.session_factory = async_sessionmaker(
                 bind=self.engine,
@@ -54,6 +96,7 @@ class DatabaseManager:
                 await conn.execute(text("SELECT 1"))
             return True, "ok"
         except Exception as exc:
+            logger.exception("Database readiness check failed (%s)", type(exc).__name__)
             return False, f"Database connection failed ({type(exc).__name__})."
 
     async def dispose(self) -> None:
