@@ -67,7 +67,7 @@ const filteredConcepts = computed(() => {
       <strong>ULR Schema Preview:</strong>
       <span>
         Your session currently tracks <strong>{{ store.materials.length }}</strong> uploaded source(s)
-        with <strong>{{ store.totalExtractedConcepts }}</strong> extracted concepts.
+        with <strong>{{ store.totalSegments }}</strong> extracted segments.
         The cards below illustrate the ULR concept format with KaTeX rendering while backend ULR list endpoints are being connected in Stage 5.3.
       </span>
     </div>

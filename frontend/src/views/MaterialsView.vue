@@ -1,19 +1,49 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useAppStore } from '@/stores/app'
+import { onMounted, ref } from 'vue'
+import { useAppStore, type MaterialItem } from '@/stores/app'
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md', '.png', '.jpg', '.jpeg']
 
 const store = useAppStore()
 const isDragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
+const validationError = ref<string | null>(null)
+const selectedMaterial = ref<MaterialItem | null>(null)
 
 function triggerBrowse(): void {
   fileInput.value?.click()
 }
 
+function validateClientFile(file: File): string | null {
+  const lower = file.name.toLowerCase()
+  const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  if (!hasAllowedExt) {
+    return `Unsupported file type. Allowed formats: ${ALLOWED_EXTENSIONS.join(', ')}.`
+  }
+  if (file.size === 0) {
+    return 'Cannot upload an empty file.'
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return 'File size exceeds the 25 MB backend limit.'
+  }
+  return null
+}
+
 async function handleFiles(files: FileList | null): Promise<void> {
+  validationError.value = null
   if (!files || files.length === 0) return
   const file = files[0]
-  await store.uploadNewMaterial(file)
+  const err = validateClientFile(file)
+  if (err) {
+    validationError.value = err
+    return
+  }
+
+  const uploaded = await store.uploadNewMaterial(file)
+  if (uploaded) {
+    selectedMaterial.value = uploaded
+  }
   if (fileInput.value) {
     fileInput.value.value = ''
   }
@@ -24,11 +54,37 @@ function onDrop(event: DragEvent): void {
   void handleFiles(event.dataTransfer?.files ?? null)
 }
 
+async function openDetails(item: MaterialItem): Promise<void> {
+  selectedMaterial.value = item
+  const refreshed = await store.refreshMaterialStatus(item.source_id)
+  if (refreshed) {
+    selectedMaterial.value = refreshed
+  }
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
+
+function formatDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(iso))
+  } catch {
+    return iso
+  }
+}
+
+onMounted(() => {
+  if (store.isAuthenticated) {
+    void store.loadMaterials()
+  }
+})
 </script>
 
 <template>
@@ -38,7 +94,7 @@ function formatBytes(bytes: number): string {
         <p class="eyebrow">Layer 1 · Original Material</p>
         <h1>My Materials</h1>
         <p class="lead">
-          Upload study documents to preserve originals and extract Universal Learning Representation (ULR) concepts.
+          Upload study documents to preserve originals and extract Universal Learning Representation (ULR) segments.
         </p>
       </div>
       <div class="formats-row" aria-label="Supported formats">
@@ -47,16 +103,9 @@ function formatBytes(bytes: number): string {
         <span class="badge">TXT</span>
         <span class="badge">MD</span>
         <span class="badge">PNG / JPEG</span>
+        <span class="badge badge--accent">Max 25 MB</span>
       </div>
     </header>
-
-    <div v-if="!store.isAuthenticated" class="auth-banner card" role="status">
-      <div>
-        <strong>Sign in required for uploads</strong>
-        <p>Material uploads are authenticated per learner account so ownership and provenance remain isolated.</p>
-      </div>
-      <RouterLink to="/login" class="btn btn--primary btn--sm">Sign in</RouterLink>
-    </div>
 
     <section
       class="dropzone card"
@@ -81,7 +130,7 @@ function formatBytes(bytes: number): string {
       </div>
       <h2>Drop your study material here</h2>
       <p class="dropzone__sub">
-        Supports PDF, DOCX, TXT, Markdown, PNG, and JPEG. Files are hashed (SHA-256) and stored safely.
+        Supports PDF, DOCX, TXT, Markdown, PNG, and JPEG up to 25 MB. Files are validated, hashed, and persisted to your account.
       </p>
       <button
         type="button"
@@ -89,18 +138,35 @@ function formatBytes(bytes: number): string {
         :disabled="store.uploadingMaterial"
         @click="triggerBrowse"
       >
-        {{ store.uploadingMaterial ? 'Uploading & Extracting...' : 'Choose File' }}
+        {{ store.uploadingMaterial ? 'Uploading & Processing...' : 'Choose File' }}
       </button>
-      <p v-if="store.uploadError" class="dropzone__err" role="alert">{{ store.uploadError }}</p>
+      <p v-if="validationError || store.uploadError" class="dropzone__err" role="alert">
+        {{ validationError || store.uploadError }}
+      </p>
     </section>
 
     <section class="card">
       <div class="table-head">
         <h2>Uploaded Materials ({{ store.materials.length }})</h2>
+        <button
+          type="button"
+          class="btn btn--secondary btn--sm"
+          :disabled="store.loadingMaterials"
+          @click="store.loadMaterials()"
+        >
+          {{ store.loadingMaterials ? 'Refreshing...' : 'Refresh List' }}
+        </button>
       </div>
 
-      <p v-if="store.materials.length === 0" class="empty-msg">
-        No materials uploaded in this browser session yet.
+      <p v-if="store.materialsError" class="dropzone__err" role="alert">{{ store.materialsError }}</p>
+
+      <div v-if="store.loadingMaterials && store.materials.length === 0" class="skeleton-list">
+        <div class="skeleton" style="height: 36px; width: 100%" />
+        <div class="skeleton" style="height: 36px; width: 100%" />
+      </div>
+
+      <p v-else-if="store.materials.length === 0" class="empty-msg">
+        No materials uploaded yet. Upload a supported file above to start building your knowledge library.
       </p>
 
       <div v-else class="table-wrap">
@@ -108,25 +174,41 @@ function formatBytes(bytes: number): string {
           <thead>
             <tr>
               <th>Filename</th>
-              <th>Format</th>
+              <th>Type</th>
               <th>Size</th>
+              <th>Uploaded</th>
               <th>Status</th>
-              <th>ULR Concepts</th>
-              <th>Action</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in store.materials" :key="item.source_id">
-              <td class="cell-name">{{ item.filename }}</td>
-              <td><span class="badge badge--accent">{{ item.format.toUpperCase() }}</span></td>
-              <td>{{ formatBytes(item.size_bytes) }}</td>
+              <td class="cell-name">{{ item.original_filename }}</td>
+              <td><span class="badge badge--accent">{{ item.media_type }}</span></td>
+              <td>{{ formatBytes(item.file_size) }}</td>
+              <td>{{ formatDate(item.created_at) }}</td>
               <td>
-                <span class="badge" :class="item.status === 'processed' ? 'badge--ok' : ''">
-                  {{ item.status }}
+                <span
+                  class="badge"
+                  :class="
+                    item.processing_status === 'processed'
+                      ? 'badge--ok'
+                      : item.processing_status === 'failed'
+                        ? 'badge--err'
+                        : 'badge--warn'
+                  "
+                >
+                  {{ item.processing_status }}
                 </span>
               </td>
-              <td>{{ item.ulr_concept_count }}</td>
-              <td>
+              <td class="cell-actions">
+                <button
+                  type="button"
+                  class="btn btn--secondary btn--sm"
+                  @click="openDetails(item)"
+                >
+                  Details
+                </button>
                 <button
                   type="button"
                   class="btn btn--secondary btn--sm"
@@ -140,6 +222,40 @@ function formatBytes(bytes: number): string {
         </table>
       </div>
     </section>
+
+    <div
+      v-if="selectedMaterial"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="material-detail-title"
+      @click.self="selectedMaterial = null"
+    >
+      <div class="modal card">
+        <div class="modal__head">
+          <h2 id="material-detail-title">{{ selectedMaterial.original_filename }}</h2>
+          <button type="button" class="btn btn--secondary btn--sm" @click="selectedMaterial = null">
+            Close
+          </button>
+        </div>
+        <div class="detail-grid">
+          <div class="detail-row"><span>Source ID</span><code>{{ selectedMaterial.source_id }}</code></div>
+          <div class="detail-row"><span>Media Type</span><strong>{{ selectedMaterial.media_type }}</strong></div>
+          <div class="detail-row"><span>File Size</span><strong>{{ formatBytes(selectedMaterial.file_size) }}</strong></div>
+          <div class="detail-row"><span>Processing Status</span><strong>{{ selectedMaterial.processing_status }}</strong></div>
+          <div class="detail-row"><span>Uploaded</span><strong>{{ formatDate(selectedMaterial.created_at) }}</strong></div>
+          <div v-if="selectedMaterial.segment_count !== undefined" class="detail-row">
+            <span>Extracted Segments</span><strong>{{ selectedMaterial.segment_count }}</strong>
+          </div>
+        </div>
+        <div v-if="selectedMaterial.warnings && selectedMaterial.warnings.length > 0" class="warnings-box">
+          <strong>Ingestion Warnings</strong>
+          <ul>
+            <li v-for="w in selectedMaterial.warnings" :key="w">{{ w }}</li>
+          </ul>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -185,21 +301,6 @@ function formatBytes(bytes: number): string {
   gap: var(--space-2);
 }
 
-.auth-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  background: var(--color-warning-soft);
-  border-color: var(--color-accent);
-}
-
-.auth-banner p {
-  margin: 0.2rem 0 0;
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
 .dropzone {
   text-align: center;
   padding: var(--space-10) var(--space-6);
@@ -238,9 +339,23 @@ function formatBytes(bytes: number): string {
   font-weight: 500;
 }
 
+.table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
 .table-head h2 {
-  margin: 0 0 var(--space-4);
+  margin: 0;
   font-size: var(--text-lg);
+}
+
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .empty-msg {
@@ -262,7 +377,7 @@ function formatBytes(bytes: number): string {
 .materials-table th,
 .materials-table td {
   text-align: left;
-  padding: var(--space-3) var(--space-3);
+  padding: var(--space-3);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -275,5 +390,74 @@ function formatBytes(bytes: number): string {
 
 .cell-name {
   font-weight: 600;
+}
+
+.cell-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 47, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  z-index: 70;
+}
+
+.modal {
+  max-width: 520px;
+  width: 100%;
+}
+
+.modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.modal__head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  word-break: break-word;
+}
+
+.detail-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.detail-row code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.warnings-box {
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  font-size: var(--text-xs);
+}
+
+.warnings-box ul {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.2rem;
 }
 </style>

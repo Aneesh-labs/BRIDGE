@@ -1,18 +1,32 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 
+const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
 
 const email = ref('')
 const password = ref('')
+const localError = ref<string | null>(null)
 
 async function handleSubmit(): Promise<void> {
-  const ok = await store.login(email.value.trim(), password.value)
+  localError.value = null
+  const trimmedEmail = email.value.trim()
+  if (!trimmedEmail || !trimmedEmail.includes('@')) {
+    localError.value = 'Please enter a valid email address.'
+    return
+  }
+  if (!password.value) {
+    localError.value = 'Please enter your password.'
+    return
+  }
+
+  const ok = await store.login(trimmedEmail, password.value)
   if (ok) {
-    await router.push('/')
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    await router.push(redirect)
   }
 }
 </script>
@@ -24,7 +38,7 @@ async function handleSubmit(): Promise<void> {
       <h1>Sign in</h1>
       <p class="lead">Access your materials, knowledge library, and learning sessions.</p>
 
-      <form class="form" @submit.prevent="handleSubmit">
+      <form class="form" novalidate @submit.prevent="handleSubmit">
         <div class="field">
           <label for="login-email">Email</label>
           <input
@@ -35,6 +49,9 @@ async function handleSubmit(): Promise<void> {
             autocomplete="email"
             placeholder="you@example.com"
           />
+          <span v-if="store.authFieldErrors.email" class="field-err">
+            {{ store.authFieldErrors.email }}
+          </span>
         </div>
 
         <div class="field">
@@ -47,9 +64,14 @@ async function handleSubmit(): Promise<void> {
             autocomplete="current-password"
             placeholder="Enter your password"
           />
+          <span v-if="store.authFieldErrors.password" class="field-err">
+            {{ store.authFieldErrors.password }}
+          </span>
         </div>
 
-        <p v-if="store.authError" class="form-err" role="alert">{{ store.authError }}</p>
+        <p v-if="localError || store.authError" class="form-err" role="alert">
+          {{ localError || store.authError }}
+        </p>
 
         <button type="submit" class="btn btn--primary" :disabled="store.authLoading">
           {{ store.authLoading ? 'Signing in...' : 'Sign in' }}
@@ -119,9 +141,14 @@ async function handleSubmit(): Promise<void> {
   font-size: var(--text-sm);
 }
 
+.field-err,
 .form-err {
   margin: 0;
   color: var(--color-error);
+  font-size: var(--text-xs);
+}
+
+.form-err {
   font-size: var(--text-sm);
 }
 

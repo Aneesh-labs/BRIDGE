@@ -1,21 +1,26 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
+  ApiError,
   fetchCurrentUser,
   fetchHealth,
+  fetchMaterials,
   fetchMaterialStatus,
   fetchReadiness,
   loginUser,
   registerUser,
+  setUnauthorizedHandler,
   uploadMaterial,
   type HealthStatus,
-  type MaterialUploadResponse,
+  type MaterialStatusResponse,
   type ReadinessStatus,
   type UserProfile,
 } from '@/services/api'
 
-export interface TrackedMaterial extends MaterialUploadResponse {
-  uploadedAt: string
+export interface MaterialItem extends MaterialStatusResponse {
+  artifact_id?: string
+  segment_count?: number
+  warnings?: string[]
 }
 
 export interface ToastItem {
@@ -25,17 +30,6 @@ export interface ToastItem {
 }
 
 const TOKEN_STORAGE_KEY = 'bridge_access_token'
-const MATERIALS_STORAGE_KEY = 'bridge_session_materials'
-
-function readStoredMaterials(): TrackedMaterial[] {
-  try {
-    const raw = localStorage.getItem(MATERIALS_STORAGE_KEY)
-    if (!raw) return []
-    return JSON.parse(raw) as TrackedMaterial[]
-  } catch {
-    return []
-  }
-}
 
 export const useAppStore = defineStore('app', () => {
   const health = ref<HealthStatus | null>(null)
@@ -49,12 +43,14 @@ export const useAppStore = defineStore('app', () => {
     typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null,
   )
   const user = ref<UserProfile | null>(null)
+  const sessionInitialized = ref(false)
   const authLoading = ref(false)
   const authError = ref<string | null>(null)
+  const authFieldErrors = ref<Record<string, string>>({})
 
-  const materials = ref<TrackedMaterial[]>(
-    typeof localStorage !== 'undefined' ? readStoredMaterials() : [],
-  )
+  const materials = ref<MaterialItem[]>([])
+  const loadingMaterials = ref(false)
+  const materialsError = ref<string | null>(null)
   const uploadingMaterial = ref(false)
   const uploadError = ref<string | null>(null)
 
@@ -63,8 +59,8 @@ export const useAppStore = defineStore('app', () => {
   let nextToastId = 1
 
   const isAuthenticated = computed(() => Boolean(token.value))
-  const totalExtractedConcepts = computed(() =>
-    materials.value.reduce((acc, item) => acc + (item.ulr_concept_count || 0), 0),
+  const totalSegments = computed(() =>
+    materials.value.reduce((acc, item) => acc + (item.segment_count || 0), 0),
   )
 
   function pushToast(message: string, kind: ToastItem['kind'] = 'info'): void {
@@ -79,13 +75,23 @@ export const useAppStore = defineStore('app', () => {
     toasts.value = toasts.value.filter((t) => t.id !== id)
   }
 
-  function persistMaterials(): void {
-    try {
-      localStorage.setItem(MATERIALS_STORAGE_KEY, JSON.stringify(materials.value))
-    } catch {
-      // Ignore storage quota errors
+  function clearAuthState(): void {
+    token.value = null
+    user.value = null
+    materials.value = []
+    materialsError.value = null
+    uploadError.value = null
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
     }
   }
+
+  setUnauthorizedHandler(() => {
+    if (token.value) {
+      clearAuthState()
+      pushToast('Your session expired. Please sign in again.', 'error')
+    }
+  })
 
   async function checkBackendHealth(): Promise<void> {
     loadingHealth.value = true
@@ -115,6 +121,32 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  async function loadMaterials(): Promise<void> {
+    if (!token.value) {
+      materials.value = []
+      return
+    }
+    loadingMaterials.value = true
+    materialsError.value = null
+    try {
+      const list = await fetchMaterials(token.value)
+      const existingById = new Map(materials.value.map((m) => [m.source_id, m]))
+      materials.value = list.map((item) => {
+        const prev = existingById.get(item.source_id)
+        return {
+          ...item,
+          artifact_id: prev?.artifact_id,
+          segment_count: prev?.segment_count,
+          warnings: prev?.warnings,
+        }
+      })
+    } catch (err) {
+      materialsError.value = err instanceof Error ? err.message : 'Unable to load materials'
+    } finally {
+      loadingMaterials.value = false
+    }
+  }
+
   async function loadUser(): Promise<void> {
     if (!token.value) {
       user.value = null
@@ -123,22 +155,47 @@ export const useAppStore = defineStore('app', () => {
     try {
       user.value = await fetchCurrentUser(token.value)
     } catch {
-      logout(false)
+      clearAuthState()
+    }
+  }
+
+  async function initSession(): Promise<void> {
+    if (sessionInitialized.value) return
+    sessionInitialized.value = true
+    if (token.value) {
+      await loadUser()
+      if (token.value) {
+        await loadMaterials()
+      }
     }
   }
 
   async function login(email: string, password: string): Promise<boolean> {
     authLoading.value = true
     authError.value = null
+    authFieldErrors.value = {}
     try {
       const res = await loginUser(email, password)
       token.value = res.access_token
-      localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token)
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token)
+      }
+      user.value = {
+        user_id: res.user_id,
+        email: res.email,
+        display_name: res.display_name,
+        account_status: 'active',
+      }
+      sessionInitialized.value = true
       await loadUser()
-      pushToast('Signed in to BRIDGE.', 'success')
+      await loadMaterials()
+      pushToast(`Welcome back, ${res.display_name}.`, 'success')
       return true
     } catch (err) {
       authError.value = err instanceof Error ? err.message : 'Sign in failed'
+      if (err instanceof ApiError) {
+        authFieldErrors.value = err.fieldErrors
+      }
       return false
     } finally {
       authLoading.value = false
@@ -148,15 +205,29 @@ export const useAppStore = defineStore('app', () => {
   async function register(email: string, displayName: string, password: string): Promise<boolean> {
     authLoading.value = true
     authError.value = null
+    authFieldErrors.value = {}
     try {
       const res = await registerUser(email, displayName, password)
       token.value = res.access_token
-      localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token)
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token)
+      }
+      user.value = {
+        user_id: res.user_id,
+        email: res.email,
+        display_name: res.display_name,
+        account_status: 'active',
+      }
+      sessionInitialized.value = true
       await loadUser()
+      await loadMaterials()
       pushToast('Account created and signed in.', 'success')
       return true
     } catch (err) {
       authError.value = err instanceof Error ? err.message : 'Registration failed'
+      if (err instanceof ApiError) {
+        authFieldErrors.value = err.fieldErrors
+      }
       return false
     } finally {
       authLoading.value = false
@@ -164,15 +235,13 @@ export const useAppStore = defineStore('app', () => {
   }
 
   function logout(notify = true): void {
-    token.value = null
-    user.value = null
-    localStorage.removeItem(TOKEN_STORAGE_KEY)
+    clearAuthState()
     if (notify) {
       pushToast('Signed out.', 'info')
     }
   }
 
-  async function uploadNewMaterial(file: File): Promise<TrackedMaterial | null> {
+  async function uploadNewMaterial(file: File): Promise<MaterialItem | null> {
     if (!token.value) {
       uploadError.value = 'Please sign in before uploading materials.'
       pushToast(uploadError.value, 'error')
@@ -182,14 +251,22 @@ export const useAppStore = defineStore('app', () => {
     uploadError.value = null
     try {
       const uploaded = await uploadMaterial(file, token.value)
-      const tracked: TrackedMaterial = {
-        ...uploaded,
-        uploadedAt: new Date().toISOString(),
+      const statusDetail = await fetchMaterialStatus(uploaded.source_id, token.value)
+      const item: MaterialItem = {
+        ...statusDetail,
+        artifact_id: uploaded.artifact_id,
+        segment_count: uploaded.segment_count,
+        warnings: uploaded.warnings,
       }
-      materials.value = [tracked, ...materials.value]
-      persistMaterials()
-      pushToast(`Uploaded "${uploaded.filename}" (${uploaded.ulr_concept_count} concepts).`, 'success')
-      return tracked
+      materials.value = [
+        item,
+        ...materials.value.filter((existing) => existing.source_id !== item.source_id),
+      ]
+      pushToast(
+        `Uploaded "${uploaded.original_filename}" (${uploaded.segment_count} segments).`,
+        'success',
+      )
+      return item
     } catch (err) {
       uploadError.value = err instanceof Error ? err.message : 'Upload failed'
       pushToast(uploadError.value, 'error')
@@ -199,16 +276,22 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  async function refreshMaterialStatus(sourceId: string): Promise<void> {
-    if (!token.value) return
+  async function refreshMaterialStatus(sourceId: string): Promise<MaterialItem | null> {
+    if (!token.value) return null
     try {
       const updated = await fetchMaterialStatus(sourceId, token.value)
-      materials.value = materials.value.map((item) =>
-        item.source_id === sourceId ? { ...item, status: updated.status } : item,
-      )
-      persistMaterials()
+      let matched: MaterialItem | null = null
+      materials.value = materials.value.map((item) => {
+        if (item.source_id === sourceId) {
+          matched = { ...item, ...updated }
+          return matched
+        }
+        return item
+      })
+      return matched
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Failed to refresh status', 'error')
+      return null
     }
   }
 
@@ -220,20 +303,26 @@ export const useAppStore = defineStore('app', () => {
     loadingReadiness,
     token,
     user,
+    sessionInitialized,
     authLoading,
     authError,
+    authFieldErrors,
     isAuthenticated,
     materials,
+    loadingMaterials,
+    materialsError,
     uploadingMaterial,
     uploadError,
-    totalExtractedConcepts,
+    totalSegments,
     searchQuery,
     toasts,
     pushToast,
     dismissToast,
     checkBackendHealth,
     checkBackendReadiness,
+    initSession,
     loadUser,
+    loadMaterials,
     login,
     register,
     logout,

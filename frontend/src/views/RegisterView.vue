@@ -1,19 +1,39 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 
+const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
 
 const displayName = ref('')
 const email = ref('')
 const password = ref('')
+const localError = ref<string | null>(null)
 
 async function handleSubmit(): Promise<void> {
-  const ok = await store.register(email.value.trim(), displayName.value.trim(), password.value)
+  localError.value = null
+  const trimmedName = displayName.value.trim()
+  const trimmedEmail = email.value.trim()
+
+  if (!trimmedName) {
+    localError.value = 'Display name is required.'
+    return
+  }
+  if (!trimmedEmail || !trimmedEmail.includes('@')) {
+    localError.value = 'Please enter a valid email address.'
+    return
+  }
+  if (password.value.length < 8) {
+    localError.value = 'Password must be at least 8 characters.'
+    return
+  }
+
+  const ok = await store.register(trimmedEmail, trimmedName, password.value)
   if (ok) {
-    await router.push('/')
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    await router.push(redirect)
   }
 }
 </script>
@@ -25,7 +45,7 @@ async function handleSubmit(): Promise<void> {
       <h1>Create your account</h1>
       <p class="lead">Build your personal knowledge workspace on BRIDGE.</p>
 
-      <form class="form" @submit.prevent="handleSubmit">
+      <form class="form" novalidate @submit.prevent="handleSubmit">
         <div class="field">
           <label for="reg-name">Display Name</label>
           <input
@@ -33,10 +53,12 @@ async function handleSubmit(): Promise<void> {
             v-model="displayName"
             type="text"
             required
-            minlength="2"
             autocomplete="name"
             placeholder="Your name"
           />
+          <span v-if="store.authFieldErrors.display_name" class="field-err">
+            {{ store.authFieldErrors.display_name }}
+          </span>
         </div>
 
         <div class="field">
@@ -49,6 +71,9 @@ async function handleSubmit(): Promise<void> {
             autocomplete="email"
             placeholder="you@example.com"
           />
+          <span v-if="store.authFieldErrors.email" class="field-err">
+            {{ store.authFieldErrors.email }}
+          </span>
         </div>
 
         <div class="field">
@@ -62,9 +87,14 @@ async function handleSubmit(): Promise<void> {
             autocomplete="new-password"
             placeholder="At least 8 characters"
           />
+          <span v-if="store.authFieldErrors.password" class="field-err">
+            {{ store.authFieldErrors.password }}
+          </span>
         </div>
 
-        <p v-if="store.authError" class="form-err" role="alert">{{ store.authError }}</p>
+        <p v-if="localError || store.authError" class="form-err" role="alert">
+          {{ localError || store.authError }}
+        </p>
 
         <button type="submit" class="btn btn--primary" :disabled="store.authLoading">
           {{ store.authLoading ? 'Creating account...' : 'Create Account' }}
@@ -134,9 +164,14 @@ async function handleSubmit(): Promise<void> {
   font-size: var(--text-sm);
 }
 
+.field-err,
 .form-err {
   margin: 0;
   color: var(--color-error);
+  font-size: var(--text-xs);
+}
+
+.form-err {
   font-size: var(--text-sm);
 }
 

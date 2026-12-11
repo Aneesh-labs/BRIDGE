@@ -29,7 +29,7 @@ onMounted(() => {
         <div v-if="store.isAuthenticated && store.user" class="kv-list">
           <div class="kv"><span>Name</span><strong>{{ store.user.display_name }}</strong></div>
           <div class="kv"><span>Email</span><strong>{{ store.user.email }}</strong></div>
-          <div class="kv"><span>Status</span><span class="badge badge--ok">{{ store.user.status }}</span></div>
+          <div class="kv"><span>Status</span><span class="badge badge--ok">{{ store.user.account_status }}</span></div>
           <button type="button" class="btn btn--secondary btn--sm" @click="store.logout()">Sign out</button>
         </div>
         <div v-else class="empty-account">

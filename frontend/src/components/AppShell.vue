@@ -289,7 +289,8 @@ function handleSearchSubmit(): void {
               </p>
               <ul v-else class="popover__list">
                 <li v-for="m in store.materials.slice(0, 3)" :key="m.source_id">
-                  <strong>{{ m.filename }}</strong> — {{ m.status }} ({{ m.ulr_concept_count }} concepts)
+                  <strong>{{ m.original_filename }}</strong> — {{ m.processing_status }}
+                  <span v-if="m.segment_count !== undefined">({{ m.segment_count }} segments)</span>
                 </li>
               </ul>
             </div>

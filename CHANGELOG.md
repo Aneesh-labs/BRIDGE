@@ -1,5 +1,14 @@
 # CHANGELOG.md
 
+## [Stage 5.3] - 2026-12-11
+### Added
+- `GET /api/v1/materials` endpoint in `backend/app/api/routes/ingestion.py` returning owner-scoped `MaterialStatusResponse` items with `created_at`.
+- Backend ownership, auth, and upload validation tests in `backend/tests/test_materials_api.py`.
+- Aligned `frontend/src/services/api.ts` and `frontend/src/stores/app.ts` with exact backend `TokenResponse`, `UserMeResponse`, `MaterialUploadResponse`, and `MaterialStatusResponse` schemas, request timeouts, `ErrorResponse` field-level error parsing, and `401` session expiration handling.
+- Added Vue Router auth guards (`requiresAuth` on `/materials`, `guestOnly` on `/login` and `/register`, session restoration via `initSession()`).
+- Connected `MaterialsView.vue` (25 MB / allowed-format client validation, multipart upload, real material list, details modal, refresh) and `DashboardView.vue` to live backend endpoints.
+- Added Stage 5.3 frontend integration tests in `frontend/src/__tests__/stage5_3.spec.ts`.
+
 ## [Stage 5.2] - 2026-12-11
 ### Added
 - Editorial Deep Forest & Warm Amber design system (`#173F38`, `#236B5E`, `#F7F7F2`, `#E6A65D`) across `frontend/src/styles/tokens.css` and `global.css`.

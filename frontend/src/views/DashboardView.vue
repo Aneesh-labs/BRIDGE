@@ -26,10 +26,10 @@ const workflowSteps = computed(() => [
     title: 'Explore Concepts & Derivations',
     description: 'Inspect definitions, equations, prerequisites, and traceable source provenance.',
     to: '/explore',
-    progress: store.totalExtractedConcepts > 0 ? 50 : 0,
+    progress: store.totalSegments > 0 ? 50 : 0,
     statusLabel:
-      store.totalExtractedConcepts > 0
-        ? `${store.totalExtractedConcepts} concepts`
+      store.totalSegments > 0
+        ? `${store.totalSegments} segments`
         : 'Awaiting material',
   },
   {
@@ -70,6 +70,9 @@ function formatShortDate(iso: string): string {
 
 onMounted(() => {
   void store.checkBackendReadiness()
+  if (store.isAuthenticated && store.materials.length === 0) {
+    void store.loadMaterials()
+  }
 })
 </script>
 
@@ -144,12 +147,12 @@ onMounted(() => {
       </div>
 
       <div class="metric card">
-        <span class="metric__label">Concepts Extracted</span>
+        <span class="metric__label">Extracted Segments</span>
         <strong class="metric__value">
-          {{ store.totalExtractedConcepts }}
+          {{ store.totalSegments }}
         </strong>
         <span class="metric__hint">
-          {{ store.totalExtractedConcepts > 0 ? 'From uploaded ULR materials' : 'Upload a file to extract ULR nodes' }}
+          {{ store.totalSegments > 0 ? 'From uploaded ULR materials' : 'Upload a file to segment content' }}
         </span>
       </div>
 
@@ -253,13 +256,13 @@ onMounted(() => {
           <ul v-else class="material-list">
             <li v-for="item in store.materials.slice(0, 5)" :key="item.source_id" class="material-item">
               <div class="material-item__top">
-                <span class="badge badge--accent">{{ item.format.toUpperCase() }}</span>
-                <span class="material-item__date">{{ formatShortDate(item.uploadedAt) }}</span>
+                <span class="badge badge--accent">{{ item.media_type }}</span>
+                <span class="material-item__date">{{ formatShortDate(item.created_at) }}</span>
               </div>
-              <p class="material-item__name">{{ item.filename }}</p>
+              <p class="material-item__name">{{ item.original_filename }}</p>
               <div class="material-item__meta">
-                <span>Status: {{ item.status }}</span>
-                <span>{{ item.ulr_concept_count }} concepts</span>
+                <span>Status: {{ item.processing_status }}</span>
+                <span v-if="item.segment_count !== undefined">{{ item.segment_count }} segments</span>
               </div>
             </li>
           </ul>
