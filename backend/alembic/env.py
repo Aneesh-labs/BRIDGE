@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.session import prepare_asyncpg_url_and_connect_args
 import app.db.models  # noqa: F401 — register all ORM models on Base.metadata
 
 config = context.config
@@ -47,11 +48,13 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = _get_url()
+    clean_url, connect_args = prepare_asyncpg_url_and_connect_args(_get_url())
+    configuration["sqlalchemy.url"] = clean_url
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
