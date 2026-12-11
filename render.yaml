@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: bridge-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: BRIDGE_ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: BRIDGE_JWT_SECRET_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BRIDGE_CORS_ORIGINS
+        sync: false

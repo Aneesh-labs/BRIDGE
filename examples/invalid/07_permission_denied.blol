@@ -1,0 +1,6 @@
+blol "0.1"
+
+QUIZ "Thermodynamic Entropy" {
+  count: 3
+  types: [mcq]
+}

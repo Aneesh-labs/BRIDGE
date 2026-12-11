@@ -1,0 +1,10 @@
+blol "0.1"
+
+let d = DEFINE "Entropy" {
+  formal: true
+}
+
+// QUIZ does not accept DefinitionArtifact
+QUIZ d {
+  count: 3
+}

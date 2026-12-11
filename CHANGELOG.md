@@ -1,0 +1,54 @@
+# CHANGELOG.md
+
+## [Stage 5.1] - 2026-12-10
+### Added
+- Vue 3 + TypeScript + Vite + Pinia + Vue Router foundation in `frontend/` (`VITE_API_BASE_URL=https://bridge-1-dsz5.onrender.com/api/v1`).
+- Design tokens (`#F7F8F7`, `#347D78`, Inter), `AppShell`, `DashboardView` (`/api/v1/health` check), 7 placeholder views, ESLint, and Vitest tests.
+- Removed `[tool.vercel]` Python entrypoint from `pyproject.toml` and configured `frontend/vercel.json` for `npm run build` -> `dist`.
+
+## [Stage 4 - Unit 4.1.2] - 2026-12-08
+### Added
+- Model qualification probes, deterministic ranking, circuit-breaker cooldowns, and automatic fallback in `GeminiModelRegistry` and `GeminiAIProvider`.
+- `docs/ai/google-model-research.md`, `docs/ai/model-registry-and-fallback.md`, and `backend/tests/test_fallback_unit4_1_2.py`.
+
+## [Stage 4 - Unit 4.1.1] - 2026-12-08
+### Added
+- Reusable educational prompt architecture (`backend/app/ai/prompts/`: `system.py`, `templates.py`, `examples.py`, `eval_harness.py`) and `docs/ai/prompt-engineering.md`.
+- `GeminiAIProvider` refinements: `HttpOptions` timeout, `agenerate_structured` async support, `ProviderCallMetadata` token/latency tracking, `BLOL-A007` safety-block error, and `gemini_only` model-family policy.
+
+## [Stage 4 - Unit 4.1] - 2026-12-08
+### Added
+- `google-genai` SDK integration: `GeminiModelRegistry` and `GeminiAIProvider` (`backend/app/ai/`).
+- `GEMINI_API_KEY` (`SecretStr`) configuration in `core/config.py` and `.env.example`.
+- `docs/ai-architecture.md` and `backend/tests/test_gemini_unit4_1.py`.
+
+## [Stage 3 - Cycle 4] - 2026-12-08
+### Added
+- `ContextRetrievalService`, `AssessmentService`, `RevisionPlanningService`, and `LearningOrchestrator`.
+- End-to-end learner workflow & adversarial black-box tests (`test_cycle4_e2e_adversarial.py`, 88 passed, 1 skipped).
+- Pre-Cycle-4 and Final Stage 3 black-box audits under `docs/audits/`.
+
+## [Stage 3 - Cycle 3] - 2026-12-08
+### Added
+- `LocalObjectStorage`, file validation (`validate_upload`), format extractors (`PDFExtractor`, `DOCXExtractor`, `TextMarkdownExtractor`, `ImageExtractor` + `TesseractOCRAdapter`), deterministic segmentation, versioned ULR (`schema.py`, `builder.py`, `validator.py`), `MaterialIngestionService`, and fail-closed `/api/v1/materials/*` routes.
+
+## [Stage 3 - Cycle 2] - 2026-12-08
+### Added
+- PostgreSQL + SQLAlchemy 2.x async infrastructure (`backend/app/db/base.py`, `session.py`, `models.py`).
+- Ownership-aware repositories (`backend/app/repositories/domain.py`) and `ObjectStorageInterface` (`backend/app/services/storage_service.py`).
+- Alembic configuration and `0001_initial_schema` migration (`alembic.ini`, `backend/alembic/`).
+- `GET /api/v1/health/ready` readiness endpoint and Cycle 2 unit/integration tests.
+
+## [Stage 3 - Cycle 1] - 2026-12-07
+### Added
+- FastAPI backend foundation under `backend/app/`: `main.py`, `core/config.py`, `core/logging.py`, `core/exceptions.py`, `schemas/common.py`, `middleware/request_id.py`, `api/router.py`, `api/routes/health.py`.
+- `.env.example` with safe placeholder configuration.
+- `backend/tests/test_health.py`, `test_config.py`, `test_exceptions.py` (13 new tests; 72 total passing).
+
+## [Stage 2] - 2026-12-07
+### Added
+- Formal BLOL v0.1 specification, grammar reference, type system, registry, execution, security, session/event, and storage docs under `docs/`.
+- `backend/app/bridge_language/`: `errors.py`, `types.py`, `ast.py`, `lexer.py`, `parser.py`, `registry.py`, `validator.py`, `planner.py`, `models.py`, `providers.py`, `storage.py`, `handlers.py`, `executor.py`.
+- `backend/tests/bridge_language/` test suite (50 tests, 94% statement coverage).
+- Forensic audit remediations (`BUG-003` task lifecycle state machine, `BUG-004` `RefExpr` option/target validation, `BUG-005` runtime `ArtifactHandle` type enforcement) and `[project]` metadata in `pyproject.toml`.
+- `scripts/blol_health_check.py` executable verification script.
