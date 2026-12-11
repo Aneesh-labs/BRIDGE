@@ -47,3 +47,28 @@ def test_cors_blocks_unapproved_origin() -> None:
     response = client.get("/api/v1/health", headers={"Origin": UNAPPROVED_ORIGIN})
     assert response.status_code == 200
     assert response.headers.get("access-control-allow-origin") is None
+
+
+def test_cors_headers_present_on_500_internal_error() -> None:
+    from app.db.session import get_db_session
+
+    settings = Settings(
+        environment="production",
+        database_url="postgresql://user:pass@localhost:5432/bridge",
+        jwt_secret_key="test-prod-jwt-secret-value-at-least-32-chars",
+    )
+    app = create_app(settings)
+
+    def _boom():
+        raise RuntimeError("simulated db outage")
+
+    app.dependency_overrides[get_db_session] = _boom
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "student@bridge.edu", "password": "Password123!"},
+        headers={"Origin": PROD_ORIGIN},
+    )
+    assert response.status_code == 500
+    assert response.headers.get("access-control-allow-origin") == PROD_ORIGIN
+    assert response.json()["error_code"] == "INTERNAL_SERVER_ERROR"
