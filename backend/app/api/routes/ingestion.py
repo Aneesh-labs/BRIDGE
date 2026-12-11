@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, UploadFile
@@ -33,6 +34,27 @@ class MaterialStatusResponse(BaseModel):
     media_type: str
     file_size: int
     processing_status: str
+    created_at: datetime
+
+
+@router.get("", response_model=list[MaterialStatusResponse])
+async def list_materials(
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[MaterialStatusResponse]:
+    repo = SourceRecordRepository(session)
+    records = await repo.list_by_owner(user_id=user_id, limit=50)
+    return [
+        MaterialStatusResponse(
+            source_id=rec.id,
+            original_filename=rec.original_filename,
+            media_type=rec.media_type,
+            file_size=rec.file_size,
+            processing_status=rec.processing_status,
+            created_at=rec.created_at,
+        )
+        for rec in records
+    ]
 
 
 @router.post("/upload", response_model=MaterialUploadResponse)
@@ -74,4 +96,5 @@ async def get_material_status(
         media_type=rec.media_type,
         file_size=rec.file_size,
         processing_status=rec.processing_status,
+        created_at=rec.created_at,
     )
