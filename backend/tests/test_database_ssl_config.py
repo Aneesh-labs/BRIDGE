@@ -43,3 +43,34 @@ def test_database_manager_does_not_raise_typeerror_for_neon_sslmode(caplog: pyte
     assert "supersecret" not in detail
     assert "Database readiness check failed" in caplog.text
     assert "supersecret" not in caplog.text
+
+
+def test_asyncpg_receives_ssl_and_no_libpq_params(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured_kwargs: dict[str, object] = {}
+
+    async def fake_connect(*args: object, **kwargs: object) -> None:
+        captured_kwargs.update(kwargs)
+        raise ConnectionRefusedError("simulated")
+
+    import asyncpg
+
+    monkeypatch.setattr(asyncpg, "connect", fake_connect)
+
+    async def _run() -> tuple[bool, str]:
+        settings = Settings(
+            database_url="postgresql://user:supersecret@ep-demo-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
+        )
+        manager = DatabaseManager(settings)
+        try:
+            assert "sslmode" not in str(manager.engine.url)
+            assert "channel_binding" not in str(manager.engine.url)
+            return await manager.check_connection()
+        finally:
+            await manager.dispose()
+
+    ok, detail = asyncio.run(_run())
+    assert ok is False
+    assert "TypeError" not in detail
+    assert "sslmode" not in captured_kwargs
+    assert "channel_binding" not in captured_kwargs
+    assert captured_kwargs.get("ssl") == "require"
