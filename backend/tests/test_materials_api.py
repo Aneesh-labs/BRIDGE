@@ -64,7 +64,13 @@ def test_list_materials_returns_only_owners_records(monkeypatch) -> None:
     async def fake_list_by_owner(self, *, user_id: uuid.UUID, limit: int = 50, offset: int = 0):
         return [r for r in records if r.user_id == user_id]
 
+    from app.repositories.domain import LearningArtifactRepository
+
+    async def fake_list_artifacts(self, user_id: uuid.UUID, *, limit: int = 20, offset: int = 0):
+        return []
+
     monkeypatch.setattr(SourceRecordRepository, "list_by_owner", fake_list_by_owner)
+    monkeypatch.setattr(LearningArtifactRepository, "list_by_owner", fake_list_artifacts)
 
     async def _fake_session():
         yield SimpleNamespace()
@@ -100,7 +106,13 @@ def test_get_material_status_enforces_ownership(monkeypatch) -> None:
             )
         raise AppException("Source record not found.", error_code="RESOURCE_NOT_FOUND", status_code=404)
 
+    from app.repositories.domain import LearningArtifactRepository
+
+    async def fake_list_artifacts(self, user_id: uuid.UUID, *, limit: int = 20, offset: int = 0):
+        return []
+
     monkeypatch.setattr(SourceRecordRepository, "get_by_id_and_owner", fake_get_by_id_and_owner)
+    monkeypatch.setattr(LearningArtifactRepository, "list_by_owner", fake_list_artifacts)
 
     async def _fake_session():
         yield SimpleNamespace()

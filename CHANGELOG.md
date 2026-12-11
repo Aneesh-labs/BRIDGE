@@ -1,5 +1,12 @@
 # CHANGELOG.md
 
+## [Stage 5.4] - 2026-12-11
+### Added
+- **ULR & Material Lifecycle API:** `ulr_summary` on `GET /api/v1/materials` & `GET /api/v1/materials/{source_id}`, `GET /api/v1/materials/{source_id}/ulr`, `DELETE /api/v1/materials/{source_id}`, and `GET /api/v1/ulr/concepts` (`backend/app/services/ulr_query.py`, `backend/app/api/routes/ulr.py`).
+- **Learning & BLOL API:** `LearningAPIService` (`backend/app/services/learning_api_service.py`) and `backend/app/api/routes/learn.py` exposing `POST /api/v1/learn/explain`, `POST /api/v1/learn/define`, `POST /api/v1/learn/quiz`, `POST /api/v1/learn/quiz/{id}/submit` (deterministic `AssessmentService` grading), and `GET /api/v1/learn/history`.
+- **Revision & AI Status API:** `backend/app/api/routes/revision.py` (`POST /api/v1/revision/plan`, `GET /api/v1/revision/plans`) and `backend/app/api/routes/ai_status.py` (`GET /api/v1/ai/status`).
+- **Frontend Integration:** Connected `DashboardView.vue`, `LibraryView.vue`, `PracticeView.vue`, and `RevisionView.vue` to live ULR, Explain, Quiz, Assessment, and Revision APIs (`frontend/src/services/api.ts`, `frontend/src/stores/app.ts`).
+
 ## [Stage 5.3] - 2026-12-11
 ### Added
 - `GET /api/v1/materials` endpoint in `backend/app/api/routes/ingestion.py` returning owner-scoped `MaterialStatusResponse` items with `created_at`.

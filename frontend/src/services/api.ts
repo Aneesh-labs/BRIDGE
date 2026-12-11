@@ -28,6 +28,17 @@ export interface UserProfile {
   account_status: string
 }
 
+export interface ULRSummary {
+  concept_count: number
+  definition_count: number
+  explanation_count: number
+  equation_count: number
+  example_count: number
+  question_count: number
+  relationship_count: number
+  segment_count: number
+}
+
 export interface MaterialUploadResponse {
   source_id: string
   artifact_id: string
@@ -35,6 +46,7 @@ export interface MaterialUploadResponse {
   processing_status: string
   segment_count: number
   warnings: string[]
+  ulr_summary?: ULRSummary | null
 }
 
 export interface MaterialStatusResponse {
@@ -44,6 +56,80 @@ export interface MaterialStatusResponse {
   file_size: number
   processing_status: string
   created_at: string
+  ulr_summary?: ULRSummary | null
+}
+
+export interface ULRKnowledgeOverview {
+  source_count: number
+  total_concepts: number
+  total_definitions: number
+  total_equations: number
+  total_examples: number
+  total_questions: number
+  concepts: Array<{ id: string; title: string; summary: string; source_ref?: { filename?: string; page_number?: number } }>
+  definitions: Array<{ id: string; term: string; statement: string; source_ref?: { filename?: string } }>
+  equations: Array<{ id: string; expression: string; context: string; source_ref?: { filename?: string } }>
+  explanations: Array<{ id: string; topic: string; body: string }>
+  examples: Array<{ id: string; title: string; body: string }>
+  relationships: Array<{ id: string; relationship_type: string; source_object_id: string; target_object_id: string }>
+}
+
+export interface LearningArtifactPayload {
+  artifact_id: string
+  artifact_type: string
+  content: Record<string, unknown>
+}
+
+export interface QuizSubmitResponse {
+  evaluation_id: string
+  quiz_artifact_id: string
+  total_score: number
+  max_score: number
+  accuracy_pct: number
+  evaluated_at: string
+  evaluations: Array<{
+    question_id: string
+    question_type: string
+    is_correct: boolean
+    score: number
+    max_score: number
+    grading_method: string
+    feedback: string
+  }>
+}
+
+export interface LearningHistoryResponse {
+  total_artifacts: number
+  practice_attempts: number
+  average_accuracy_pct: number | null
+  items: Array<{
+    artifact_id: string
+    artifact_type: string
+    created_at: string
+    content: Record<string, unknown>
+  }>
+}
+
+export interface RevisionPlanResponse {
+  plan_id: string
+  exam_date: string
+  hours_per_day: number
+  rationale: string
+  created_at: string
+  tasks: Array<{
+    scheduled_date: string
+    concept: string
+    estimated_minutes: number
+    rationale: string
+  }>
+}
+
+export interface AIStatusResponse {
+  provider: string
+  configured: boolean
+  default_model: string | null
+  timeout_seconds: number
+  max_retries: number
 }
 
 export interface ValidationDetail {
@@ -215,4 +301,95 @@ export async function fetchMaterialStatus(
   return requestJson<MaterialStatusResponse>(`/materials/${encodeURIComponent(sourceId)}`, {
     token,
   })
+}
+
+export async function deleteMaterial(sourceId: string, token: string): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/materials/${encodeURIComponent(sourceId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    throw new ApiError(`Delete failed (HTTP ${response.status})`, response.status)
+  }
+}
+
+export async function fetchULRKnowledge(token: string, query = ''): Promise<ULRKnowledgeOverview> {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''
+  return requestJson<ULRKnowledgeOverview>(`/ulr/concepts${qs}`, { token })
+}
+
+export async function generateExplanation(
+  token: string,
+  payload: { topic: string; depth?: string; style?: string; include_derivation?: boolean },
+): Promise<LearningArtifactPayload> {
+  return requestJson<LearningArtifactPayload>('/learn/explain', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 60000,
+  })
+}
+
+export async function generateDefinition(
+  token: string,
+  payload: { term: string; formal?: boolean },
+): Promise<LearningArtifactPayload> {
+  return requestJson<LearningArtifactPayload>('/learn/define', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 60000,
+  })
+}
+
+export async function generateQuiz(
+  token: string,
+  payload: { topic: string; count?: number; difficulty?: string },
+): Promise<LearningArtifactPayload> {
+  return requestJson<LearningArtifactPayload>('/learn/quiz', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 60000,
+  })
+}
+
+export async function submitQuizAnswers(
+  token: string,
+  quizArtifactId: string,
+  answers: Record<string, string>,
+): Promise<QuizSubmitResponse> {
+  return requestJson<QuizSubmitResponse>(`/learn/quiz/${encodeURIComponent(quizArtifactId)}/submit`, {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answers }),
+  })
+}
+
+export async function fetchLearningHistory(token: string): Promise<LearningHistoryResponse> {
+  return requestJson<LearningHistoryResponse>('/learn/history', { token })
+}
+
+export async function createRevisionPlan(
+  token: string,
+  payload: { exam_date: string; hours_per_day: number; concepts?: string[] },
+): Promise<RevisionPlanResponse> {
+  return requestJson<RevisionPlanResponse>('/revision/plan', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchRevisionPlans(token: string): Promise<RevisionPlanResponse[]> {
+  return requestJson<RevisionPlanResponse[]>('/revision/plans', { token })
+}
+
+export async function fetchAIStatus(): Promise<AIStatusResponse> {
+  return requestJson<AIStatusResponse>('/ai/status', { skipUnauthorizedHook: true })
 }

@@ -38,8 +38,11 @@ const workflowSteps = computed(() => [
     title: 'Test Conceptual Mastery',
     description: 'Work through structured checks and inspect step-by-step explanations.',
     to: '/practice',
-    progress: 0,
-    statusLabel: 'Not yet assessed',
+    progress: (store.learningHistory?.practice_attempts ?? 0) > 0 ? 100 : 0,
+    statusLabel:
+      store.learningHistory?.average_accuracy_pct != null
+        ? `${store.learningHistory.average_accuracy_pct}% accuracy`
+        : 'Not yet assessed',
   },
   {
     id: '04',
@@ -47,8 +50,11 @@ const workflowSteps = computed(() => [
     title: 'Plan Spaced Recall',
     description: 'Revisit high-leverage concepts before forgetting curves set in.',
     to: '/revision',
-    progress: 0,
-    statusLabel: 'No active schedule',
+    progress: store.revisionPlans.length > 0 ? 100 : 0,
+    statusLabel:
+      store.revisionPlans.length > 0
+        ? `${store.revisionPlans.length} plan${store.revisionPlans.length === 1 ? '' : 's'}`
+        : 'No active schedule',
   },
 ])
 
@@ -70,8 +76,12 @@ function formatShortDate(iso: string): string {
 
 onMounted(() => {
   void store.checkBackendReadiness()
-  if (store.isAuthenticated && store.materials.length === 0) {
-    void store.loadMaterials()
+  if (store.isAuthenticated) {
+    if (store.materials.length === 0) {
+      void store.loadMaterials()
+    }
+    void store.loadLearningHistory()
+    void store.loadRevisionPlans()
   }
 })
 </script>
@@ -158,14 +168,34 @@ onMounted(() => {
 
       <div class="metric card">
         <span class="metric__label">Practice Accuracy</span>
-        <strong class="metric__value">Not assessed</strong>
-        <span class="metric__hint">Complete a practice check to record</span>
+        <strong class="metric__value">
+          {{
+            store.learningHistory?.average_accuracy_pct != null
+              ? `${store.learningHistory.average_accuracy_pct}%`
+              : 'Not assessed'
+          }}
+        </strong>
+        <span class="metric__hint">
+          {{
+            (store.learningHistory?.practice_attempts ?? 0) > 0
+              ? `${store.learningHistory?.practice_attempts} attempt(s) recorded`
+              : 'Complete a practice check to record'
+          }}
+        </span>
       </div>
 
       <div class="metric card">
         <span class="metric__label">Revision Progress</span>
-        <strong class="metric__value">0 scheduled</strong>
-        <span class="metric__hint">Spaced recall queue is empty</span>
+        <strong class="metric__value">
+          {{
+            store.revisionPlans.length > 0
+              ? `${store.revisionPlans.length} plan${store.revisionPlans.length === 1 ? '' : 's'}`
+              : '0 scheduled'
+          }}
+        </strong>
+        <span class="metric__hint">
+          {{ store.revisionPlans.length > 0 ? 'Active revision schedules' : 'Spaced recall queue is empty' }}
+        </span>
       </div>
     </section>
 
@@ -262,7 +292,9 @@ onMounted(() => {
               <p class="material-item__name">{{ item.original_filename }}</p>
               <div class="material-item__meta">
                 <span>Status: {{ item.processing_status }}</span>
-                <span v-if="item.segment_count !== undefined">{{ item.segment_count }} segments</span>
+                <span v-if="(item.segment_count ?? item.ulr_summary?.segment_count) !== undefined">
+                  {{ item.segment_count ?? item.ulr_summary?.segment_count }} segments
+                </span>
               </div>
             </li>
           </ul>

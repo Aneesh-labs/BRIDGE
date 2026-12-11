@@ -1,53 +1,57 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import KatexFormula from '@/components/KatexFormula.vue'
+import { generateExplanation, type LearningArtifactPayload } from '@/services/api'
 import { useAppStore } from '@/stores/app'
 
 const store = useAppStore()
+const topicInput = ref('')
+const explaining = ref(false)
+const explainError = ref<string | null>(null)
+const explanationResult = ref<LearningArtifactPayload | null>(null)
 
-interface SampleConcept {
-  id: string
-  subject: string
-  title: string
-  definition: string
-  formula: string
-  prerequisites: string[]
-  provenance: string
+const hasRealULR = computed(
+  () =>
+    store.isAuthenticated &&
+    store.ulrKnowledge !== null &&
+    (store.ulrKnowledge.concepts.length > 0 ||
+      store.ulrKnowledge.definitions.length > 0 ||
+      store.ulrKnowledge.equations.length > 0),
+)
+
+async function runExplain(topic: string): Promise<void> {
+  if (!store.token || !topic.trim()) return
+  explaining.value = true
+  explainError.value = null
+  try {
+    explanationResult.value = await generateExplanation(store.token, {
+      topic: topic.trim(),
+      depth: 'intermediate',
+      style: 'conceptual',
+      include_derivation: true,
+    })
+    store.pushToast(`Generated explanation for "${topic.trim()}".`, 'success')
+  } catch (err) {
+    explainError.value = err instanceof Error ? err.message : 'Unable to generate explanation'
+  } finally {
+    explaining.value = false
+  }
 }
 
-const schemaShowcase: SampleConcept[] = [
-  {
-    id: 'ulr-entropy',
-    subject: 'Information Theory',
-    title: 'Shannon Entropy',
-    definition:
-      'Quantifies the expected information content (uncertainty) of a discrete random variable over its probability distribution.',
-    formula: 'H(X) = -\\sum_{i=1}^{n} P(x_i)\\log_2 P(x_i)',
-    prerequisites: ['Probability Distribution', 'Logarithms'],
-    provenance: 'ULR Schema Reference · Illustrative Sample',
-  },
-  {
-    id: 'ulr-newton',
-    subject: 'Classical Mechanics',
-    title: "Newton's Second Law",
-    definition:
-      'The net force acting on a body equals the time rate of change of its linear momentum.',
-    formula: '\\vec{F}_{\\text{net}} = \\frac{d\\vec{p}}{dt} = m\\vec{a}',
-    prerequisites: ['Momentum', 'Acceleration'],
-    provenance: 'ULR Schema Reference · Illustrative Sample',
-  },
-]
-
-const filteredConcepts = computed(() => {
-  const q = store.searchQuery.trim().toLowerCase()
-  if (!q) return schemaShowcase
-  return schemaShowcase.filter(
-    (c) =>
-      c.title.toLowerCase().includes(q) ||
-      c.subject.toLowerCase().includes(q) ||
-      c.definition.toLowerCase().includes(q),
-  )
+onMounted(() => {
+  if (store.isAuthenticated) {
+    void store.loadULRKnowledge(store.searchQuery)
+  }
 })
+
+watch(
+  () => store.searchQuery,
+  (q) => {
+    if (store.isAuthenticated) {
+      void store.loadULRKnowledge(q)
+    }
+  },
+)
 </script>
 
 <template>
@@ -57,35 +61,131 @@ const filteredConcepts = computed(() => {
         <p class="eyebrow">Layer 2 · Universal Learning Representation</p>
         <h1>Knowledge Library</h1>
         <p class="lead">
-          Structured definitions, mathematical derivations, and prerequisite links extracted from your materials.
+          Structured concepts, definitions, equations, and AI explanations grounded in your uploaded materials.
         </p>
       </div>
       <RouterLink to="/materials" class="btn btn--primary btn--sm">Upload Material</RouterLink>
     </header>
 
-    <div class="notice card" role="note">
-      <strong>ULR Schema Preview:</strong>
-      <span>
-        Your session currently tracks <strong>{{ store.materials.length }}</strong> uploaded source(s)
-        with <strong>{{ store.totalSegments }}</strong> extracted segments.
-        The cards below illustrate the ULR concept format with KaTeX rendering while backend ULR list endpoints are being connected in Stage 5.3.
-      </span>
+    <section v-if="store.isAuthenticated" class="card explain-bar">
+      <form class="explain-form" @submit.prevent="runExplain(topicInput)">
+        <label for="explain-topic" class="sr-only">Topic to explain from your materials</label>
+        <input
+          id="explain-topic"
+          v-model="topicInput"
+          type="text"
+          placeholder="Ask BRIDGE to explain a concept from your materials (e.g. Uniform Circular Motion)..."
+          required
+        />
+        <button type="submit" class="btn btn--primary btn--sm" :disabled="explaining">
+          {{ explaining ? 'Generating...' : 'Explain with Gemini' }}
+        </button>
+      </form>
+      <p v-if="explainError" class="err-msg" role="alert">{{ explainError }}</p>
+
+      <div v-if="explanationResult" class="ai-result">
+        <div class="ai-result__head">
+          <span class="badge badge--ok">{{ explanationResult.artifact_type }}</span>
+          <h3>{{ String(explanationResult.content.topic || topicInput) }}</h3>
+        </div>
+        <p class="ai-summary">{{ String(explanationResult.content.summary || '') }}</p>
+        <div
+          v-for="(sec, idx) in (explanationResult.content.sections as Array<{ heading?: string; body?: string }> || [])"
+          :key="idx"
+          class="ai-section"
+        >
+          <h4>{{ sec.heading }}</h4>
+          <p>{{ sec.body }}</p>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="hasRealULR && store.ulrKnowledge" class="ulr-sections">
+      <div class="notice card" role="status">
+        <strong>Live ULR Knowledge:</strong>
+        <span>
+          Showing <strong>{{ store.ulrKnowledge.total_concepts }}</strong> concepts,
+          <strong>{{ store.ulrKnowledge.total_definitions }}</strong> definitions, and
+          <strong>{{ store.ulrKnowledge.total_equations }}</strong> equations across
+          <strong>{{ store.ulrKnowledge.source_count }}</strong> uploaded source(s).
+        </span>
+      </div>
+
+      <div class="concept-grid">
+        <article v-for="c in store.ulrKnowledge.concepts" :key="c.id" class="card concept-card">
+          <div class="concept-card__top">
+            <span class="badge badge--accent">Concept</span>
+            <span class="provenance">{{ c.source_ref?.filename || 'Uploaded material' }}</span>
+          </div>
+          <h2>{{ c.title }}</h2>
+          <p class="definition">{{ c.summary }}</p>
+          <button
+            type="button"
+            class="btn btn--secondary btn--sm explain-btn"
+            :disabled="explaining"
+            @click="runExplain(c.title)"
+          >
+            Explain Concept
+          </button>
+        </article>
+
+        <article v-for="d in store.ulrKnowledge.definitions" :key="d.id" class="card concept-card">
+          <div class="concept-card__top">
+            <span class="badge badge--ok">Definition</span>
+            <span class="provenance">{{ d.source_ref?.filename || 'Uploaded material' }}</span>
+          </div>
+          <h2>{{ d.term }}</h2>
+          <p class="definition">{{ d.statement }}</p>
+        </article>
+
+        <article v-for="eq in store.ulrKnowledge.equations" :key="eq.id" class="card concept-card">
+          <div class="concept-card__top">
+            <span class="badge">Equation</span>
+            <span class="provenance">{{ eq.source_ref?.filename || 'Uploaded material' }}</span>
+          </div>
+          <KatexFormula :expression="eq.expression" display-mode />
+          <p v-if="eq.context" class="definition">{{ eq.context }}</p>
+        </article>
+      </div>
     </div>
 
-    <div class="concept-grid">
-      <article v-for="concept in filteredConcepts" :key="concept.id" class="card concept-card">
-        <div class="concept-card__top">
-          <span class="badge badge--accent">{{ concept.subject }}</span>
-          <span class="provenance">{{ concept.provenance }}</span>
-        </div>
-        <h2>{{ concept.title }}</h2>
-        <p class="definition">{{ concept.definition }}</p>
-        <KatexFormula :expression="concept.formula" display-mode />
-        <div class="prereqs">
-          <span class="prereqs__label">Prerequisites:</span>
-          <span v-for="pre in concept.prerequisites" :key="pre" class="badge">{{ pre }}</span>
-        </div>
-      </article>
+    <div v-else class="ulr-sections">
+      <div class="notice card" role="note">
+        <strong>ULR Schema Preview:</strong>
+        <span>
+          {{
+            store.isAuthenticated
+              ? 'Upload a PDF, DOCX, or Markdown file to populate your live Knowledge Library.'
+              : 'Sign in and upload study materials to inspect extracted ULR concepts here.'
+          }}
+        </span>
+      </div>
+
+      <div class="concept-grid">
+        <article class="card concept-card">
+          <div class="concept-card__top">
+            <span class="badge badge--accent">Information Theory</span>
+            <span class="provenance">Illustrative Sample</span>
+          </div>
+          <h2>Shannon Entropy</h2>
+          <p class="definition">
+            Quantifies the expected information content of a discrete random variable over its probability distribution.
+          </p>
+          <KatexFormula expression="H(X) = -\sum_{i=1}^{n} P(x_i)\log_2 P(x_i)" display-mode />
+        </article>
+
+        <article class="card concept-card">
+          <div class="concept-card__top">
+            <span class="badge badge--accent">Classical Mechanics</span>
+            <span class="provenance">Illustrative Sample</span>
+          </div>
+          <h2>Newton's Second Law</h2>
+          <p class="definition">
+            The net force acting on a body equals the time rate of change of its linear momentum.
+          </p>
+          <KatexFormula expression="\vec{F}_{\text{net}} = \frac{d\vec{p}}{dt} = m\vec{a}" display-mode />
+        </article>
+      </div>
     </div>
   </div>
 </template>
@@ -125,6 +225,66 @@ const filteredConcepts = computed(() => {
   font-size: var(--text-sm);
 }
 
+.explain-form {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.explain-form input {
+  flex: 1;
+  min-width: 240px;
+  padding: 0.55rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  font-size: var(--text-sm);
+}
+
+.err-msg {
+  margin: var(--space-2) 0 0;
+  color: var(--color-error);
+  font-size: var(--text-sm);
+}
+
+.ai-result {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.ai-result__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.ai-result__head h3 {
+  margin: 0;
+}
+
+.ai-summary {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.ai-section h4 {
+  margin: var(--space-3) 0 0.25rem;
+  font-size: var(--text-sm);
+}
+
+.ai-section p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.ulr-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
 .notice {
   background: var(--color-primary-soft);
   border-color: #c2ded8;
@@ -134,8 +294,13 @@ const filteredConcepts = computed(() => {
 
 .concept-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: var(--space-5);
+}
+
+.concept-card {
+  display: flex;
+  flex-direction: column;
 }
 
 .concept-card__top {
@@ -162,17 +327,8 @@ const filteredConcepts = computed(() => {
   color: var(--color-text-muted);
 }
 
-.prereqs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.prereqs__label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-text-subtle);
+.explain-btn {
+  margin-top: var(--space-4);
+  align-self: flex-start;
 }
 </style>

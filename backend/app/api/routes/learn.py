@@ -1,0 +1,254 @@
+"""Authenticated learning operation routes (EXPLAIN, DEFINE, QUIZ, Assessment, History)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...bridge_language.models import QuizArtifact
+from ...core.config import Settings
+from ...core.exceptions import AppException
+from ...db.session import get_db_session
+from ...repositories.domain import LearningArtifactRepository
+from ...services.assessment_service import AssessmentService
+from ...services.learning_api_service import LearningAPIService
+from ..deps import get_app_settings, get_current_user_id
+
+router = APIRouter(prefix="/learn", tags=["learn"])
+
+
+class ExplainRequest(BaseModel):
+    topic: str = Field(min_length=2, max_length=200)
+    depth: Literal["beginner", "intermediate", "advanced"] = "intermediate"
+    style: Literal["conceptual", "intuitive", "formal"] = "conceptual"
+    include_derivation: bool = False
+    source_ids: list[uuid.UUID] | None = None
+
+
+class DefineRequest(BaseModel):
+    term: str = Field(min_length=1, max_length=150)
+    formal: bool = False
+    source_ids: list[uuid.UUID] | None = None
+
+
+class QuizRequest(BaseModel):
+    topic: str = Field(min_length=2, max_length=200)
+    count: int = Field(default=3, ge=1, le=10)
+    difficulty: Literal["easy", "medium", "hard", "adaptive", "beginner", "intermediate", "advanced"] = "medium"
+    source_ids: list[uuid.UUID] | None = None
+
+
+class QuizSubmitRequest(BaseModel):
+    answers: dict[str, str]
+
+
+class LearningArtifactResponse(BaseModel):
+    artifact_id: uuid.UUID
+    artifact_type: str
+    content: dict[str, Any]
+
+
+class QuizEvaluationItem(BaseModel):
+    question_id: str
+    question_type: str
+    is_correct: bool
+    score: float
+    max_score: float
+    grading_method: str
+    feedback: str
+
+
+class QuizSubmitResponse(BaseModel):
+    evaluation_id: uuid.UUID
+    quiz_artifact_id: uuid.UUID
+    total_score: float
+    max_score: float
+    accuracy_pct: float
+    evaluated_at: datetime
+    evaluations: list[QuizEvaluationItem]
+
+
+class LearningHistoryItem(BaseModel):
+    artifact_id: uuid.UUID
+    artifact_type: str
+    created_at: datetime
+    content: dict[str, Any]
+
+
+class LearningHistoryResponse(BaseModel):
+    total_artifacts: int
+    practice_attempts: int
+    average_accuracy_pct: float | None
+    items: list[LearningHistoryItem]
+
+
+def _get_learning_service(
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> LearningAPIService:
+    return LearningAPIService(session=session, settings=settings)
+
+
+@router.post("/explain", response_model=LearningArtifactResponse)
+async def explain_concept(
+    payload: ExplainRequest,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    service: LearningAPIService = Depends(_get_learning_service),
+) -> LearningArtifactResponse:
+    art_id, artifact = await service.explain(
+        user_id=user_id,
+        topic=payload.topic.strip(),
+        depth=payload.depth,
+        style=payload.style,
+        include_derivation=payload.include_derivation,
+        source_ids=payload.source_ids,
+    )
+    return LearningArtifactResponse(
+        artifact_id=art_id,
+        artifact_type=artifact.artifact_type,
+        content=artifact.model_dump(mode="json"),
+    )
+
+
+@router.post("/define", response_model=LearningArtifactResponse)
+async def define_term(
+    payload: DefineRequest,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    service: LearningAPIService = Depends(_get_learning_service),
+) -> LearningArtifactResponse:
+    art_id, artifact = await service.define(
+        user_id=user_id,
+        term=payload.term.strip(),
+        formal=payload.formal,
+        source_ids=payload.source_ids,
+    )
+    return LearningArtifactResponse(
+        artifact_id=art_id,
+        artifact_type=artifact.artifact_type,
+        content=artifact.model_dump(mode="json"),
+    )
+
+
+@router.post("/quiz", response_model=LearningArtifactResponse)
+async def generate_quiz(
+    payload: QuizRequest,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    service: LearningAPIService = Depends(_get_learning_service),
+) -> LearningArtifactResponse:
+    art_id, artifact = await service.generate_quiz(
+        user_id=user_id,
+        topic=payload.topic.strip(),
+        count=payload.count,
+        difficulty=payload.difficulty,
+        source_ids=payload.source_ids,
+    )
+    return LearningArtifactResponse(
+        artifact_id=art_id,
+        artifact_type=artifact.artifact_type,
+        content=artifact.model_dump(mode="json"),
+    )
+
+
+@router.post("/quiz/{quiz_artifact_id}/submit", response_model=QuizSubmitResponse)
+async def submit_quiz(
+    quiz_artifact_id: uuid.UUID,
+    payload: QuizSubmitRequest,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> QuizSubmitResponse:
+    repo = LearningArtifactRepository(session)
+    art = await repo.get_by_id_and_owner(quiz_artifact_id, user_id=user_id)
+    if art.artifact_type != "QuizArtifact":
+        raise AppException(
+            "Referenced artifact is not a QuizArtifact.",
+            error_code="INVALID_ARTIFACT_TYPE",
+            status_code=400,
+        )
+
+    quiz = QuizArtifact.model_validate(art.content)
+    result = AssessmentService().evaluate_submission(
+        quiz=quiz,
+        answers=payload.answers,
+        user_id=user_id,
+    )
+    accuracy_pct = round((result.total_score / result.max_score) * 100.0, 1) if result.max_score > 0 else 0.0
+
+    eval_payload = {
+        "quiz_artifact_id": str(quiz_artifact_id),
+        "quiz_id": result.quiz_id,
+        "topic": getattr(quiz, "title", "") or getattr(quiz, "topic", ""),
+        "total_score": result.total_score,
+        "max_score": result.max_score,
+        "accuracy_pct": accuracy_pct,
+        "evaluated_at": result.evaluated_at.isoformat(),
+        "evaluations": [
+            {
+                "question_id": e.question_id,
+                "question_type": e.question_type,
+                "is_correct": e.is_correct,
+                "score": e.score,
+                "max_score": e.max_score,
+                "grading_method": e.grading_method,
+                "feedback": e.feedback,
+            }
+            for e in result.evaluations
+        ],
+    }
+    eval_art = await repo.create(
+        user_id=user_id,
+        session_id=art.session_id,
+        artifact_type="AssessmentEvaluation",
+        content=eval_payload,
+        source_references=[{"artifact_id": str(quiz_artifact_id)}],
+    )
+
+    return QuizSubmitResponse(
+        evaluation_id=eval_art.id,
+        quiz_artifact_id=quiz_artifact_id,
+        total_score=result.total_score,
+        max_score=result.max_score,
+        accuracy_pct=accuracy_pct,
+        evaluated_at=result.evaluated_at,
+        evaluations=[QuizEvaluationItem(**item) for item in eval_payload["evaluations"]],
+    )
+
+
+@router.get("/history", response_model=LearningHistoryResponse)
+async def get_learning_history(
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> LearningHistoryResponse:
+    repo = LearningArtifactRepository(session)
+    all_arts = await repo.list_by_owner(user_id=user_id, limit=50)
+    learning_types = {"ExplanationArtifact", "DefinitionArtifact", "QuizArtifact", "AssessmentEvaluation"}
+
+    items: list[LearningHistoryItem] = []
+    accuracies: list[float] = []
+    for art in all_arts:
+        if art.artifact_type not in learning_types:
+            continue
+        items.append(
+            LearningHistoryItem(
+                artifact_id=art.id,
+                artifact_type=art.artifact_type,
+                created_at=art.created_at,
+                content=art.content,
+            )
+        )
+        if art.artifact_type == "AssessmentEvaluation" and isinstance(art.content, dict):
+            acc = art.content.get("accuracy_pct")
+            if isinstance(acc, (int, float)):
+                accuracies.append(float(acc))
+
+    avg_acc = round(sum(accuracies) / len(accuracies), 1) if accuracies else None
+    return LearningHistoryResponse(
+        total_artifacts=len(items),
+        practice_attempts=len(accuracies),
+        average_accuracy_pct=avg_acc,
+        items=items,
+    )

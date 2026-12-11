@@ -1,22 +1,36 @@
-"""Authenticated material ingestion and status routes."""
+"""Authenticated material ingestion, ULR inspection, and lifecycle routes."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.exceptions import AppException
 from ...db.session import get_db_session
 from ...ingestion.service import MaterialIngestionService
-from ...repositories.domain import SourceRecordRepository
+from ...repositories.domain import LearningArtifactRepository, SourceRecordRepository
 from ...services.local_storage import LocalObjectStorage
+from ...services.ulr_query import load_user_ulr_documents, summarize_ulr_document
 from ..deps import get_current_user_id
 
 router = APIRouter(prefix="/materials", tags=["materials"])
+
+
+class ULRSummaryResponse(BaseModel):
+    concept_count: int
+    definition_count: int
+    explanation_count: int
+    equation_count: int
+    example_count: int
+    question_count: int
+    relationship_count: int
+    segment_count: int
 
 
 class MaterialUploadResponse(BaseModel):
@@ -26,6 +40,7 @@ class MaterialUploadResponse(BaseModel):
     processing_status: str
     segment_count: int
     warnings: list[str]
+    ulr_summary: ULRSummaryResponse | None = None
 
 
 class MaterialStatusResponse(BaseModel):
@@ -35,6 +50,15 @@ class MaterialStatusResponse(BaseModel):
     file_size: int
     processing_status: str
     created_at: datetime
+    ulr_summary: ULRSummaryResponse | None = None
+
+
+class MaterialULRResponse(BaseModel):
+    source_id: uuid.UUID
+    original_filename: str
+    processing_status: str
+    summary: ULRSummaryResponse
+    ulr: dict[str, Any]
 
 
 @router.get("", response_model=list[MaterialStatusResponse])
@@ -44,17 +68,28 @@ async def list_materials(
 ) -> list[MaterialStatusResponse]:
     repo = SourceRecordRepository(session)
     records = await repo.list_by_owner(user_id=user_id, limit=50)
-    return [
-        MaterialStatusResponse(
-            source_id=rec.id,
-            original_filename=rec.original_filename,
-            media_type=rec.media_type,
-            file_size=rec.file_size,
-            processing_status=rec.processing_status,
-            created_at=rec.created_at,
+    ulr_by_source = await load_user_ulr_documents(session, user_id=user_id, limit=100)
+
+    items: list[MaterialStatusResponse] = []
+    for rec in records:
+        pair = ulr_by_source.get(str(rec.id))
+        summary = (
+            ULRSummaryResponse(**summarize_ulr_document(pair[1]).to_dict())
+            if pair is not None
+            else None
         )
-        for rec in records
-    ]
+        items.append(
+            MaterialStatusResponse(
+                source_id=rec.id,
+                original_filename=rec.original_filename,
+                media_type=rec.media_type,
+                file_size=rec.file_size,
+                processing_status=rec.processing_status,
+                created_at=rec.created_at,
+                ulr_summary=summary,
+            )
+        )
+    return items
 
 
 @router.post("/upload", response_model=MaterialUploadResponse)
@@ -72,6 +107,7 @@ async def upload_material(
         content_type=file.content_type or "application/octet-stream",
         data=data,
     )
+    summary = ULRSummaryResponse(**summarize_ulr_document(outcome.ulr_document).to_dict())
     return MaterialUploadResponse(
         source_id=outcome.source_record.id,
         artifact_id=outcome.artifact.id,
@@ -79,6 +115,7 @@ async def upload_material(
         processing_status=outcome.source_record.processing_status,
         segment_count=len(outcome.segments),
         warnings=list(outcome.warnings),
+        ulr_summary=summary,
     )
 
 
@@ -90,6 +127,13 @@ async def get_material_status(
 ) -> MaterialStatusResponse:
     repo = SourceRecordRepository(session)
     rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
+    ulr_by_source = await load_user_ulr_documents(session, user_id=user_id, limit=100)
+    pair = ulr_by_source.get(str(rec.id))
+    summary = (
+        ULRSummaryResponse(**summarize_ulr_document(pair[1]).to_dict())
+        if pair is not None
+        else None
+    )
     return MaterialStatusResponse(
         source_id=rec.id,
         original_filename=rec.original_filename,
@@ -97,4 +141,56 @@ async def get_material_status(
         file_size=rec.file_size,
         processing_status=rec.processing_status,
         created_at=rec.created_at,
+        ulr_summary=summary,
     )
+
+
+@router.get("/{source_id}/ulr", response_model=MaterialULRResponse)
+async def get_material_ulr(
+    source_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> MaterialULRResponse:
+    repo = SourceRecordRepository(session)
+    rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
+    ulr_by_source = await load_user_ulr_documents(session, user_id=user_id, limit=100)
+    pair = ulr_by_source.get(str(rec.id))
+    if pair is None:
+        raise AppException(
+            "ULR representation has not been generated for this material yet.",
+            error_code="ULR_NOT_FOUND",
+            status_code=404,
+        )
+    doc = pair[1]
+    summary = ULRSummaryResponse(**summarize_ulr_document(doc).to_dict())
+    return MaterialULRResponse(
+        source_id=rec.id,
+        original_filename=rec.original_filename,
+        processing_status=rec.processing_status,
+        summary=summary,
+        ulr=doc.model_dump(mode="json"),
+    )
+
+
+@router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_material(
+    source_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    repo = SourceRecordRepository(session)
+    rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
+
+    ulr_by_source = await load_user_ulr_documents(session, user_id=user_id, limit=100)
+    pair = ulr_by_source.get(str(rec.id))
+    if pair is not None:
+        artifacts_repo = LearningArtifactRepository(session)
+        await artifacts_repo.delete_by_owner(pair[0].id, user_id=user_id)
+
+    storage = LocalObjectStorage(Path("local_storage"))
+    try:
+        await storage.delete_object(key=rec.storage_reference)
+    except Exception:
+        pass
+
+    await repo.delete_by_owner(source_id, user_id=user_id)

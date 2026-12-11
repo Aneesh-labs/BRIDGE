@@ -2,18 +2,27 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
   ApiError,
+  deleteMaterial,
+  fetchAIStatus,
   fetchCurrentUser,
   fetchHealth,
+  fetchLearningHistory,
   fetchMaterials,
   fetchMaterialStatus,
   fetchReadiness,
+  fetchRevisionPlans,
+  fetchULRKnowledge,
   loginUser,
   registerUser,
   setUnauthorizedHandler,
   uploadMaterial,
+  type AIStatusResponse,
   type HealthStatus,
+  type LearningHistoryResponse,
   type MaterialStatusResponse,
   type ReadinessStatus,
+  type RevisionPlanResponse,
+  type ULRKnowledgeOverview,
   type UserProfile,
 } from '@/services/api'
 
@@ -54,13 +63,21 @@ export const useAppStore = defineStore('app', () => {
   const uploadingMaterial = ref(false)
   const uploadError = ref<string | null>(null)
 
+  const ulrKnowledge = ref<ULRKnowledgeOverview | null>(null)
+  const learningHistory = ref<LearningHistoryResponse | null>(null)
+  const revisionPlans = ref<RevisionPlanResponse[]>([])
+  const aiStatus = ref<AIStatusResponse | null>(null)
+
   const searchQuery = ref('')
   const toasts = ref<ToastItem[]>([])
   let nextToastId = 1
 
   const isAuthenticated = computed(() => Boolean(token.value))
   const totalSegments = computed(() =>
-    materials.value.reduce((acc, item) => acc + (item.segment_count || 0), 0),
+    materials.value.reduce(
+      (acc, item) => acc + (item.segment_count ?? item.ulr_summary?.segment_count ?? 0),
+      0,
+    ),
   )
 
   function pushToast(message: string, kind: ToastItem['kind'] = 'info'): void {
@@ -79,6 +96,9 @@ export const useAppStore = defineStore('app', () => {
     token.value = null
     user.value = null
     materials.value = []
+    ulrKnowledge.value = null
+    learningHistory.value = null
+    revisionPlans.value = []
     materialsError.value = null
     uploadError.value = null
     if (typeof localStorage !== 'undefined') {
@@ -295,6 +315,52 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  async function removeMaterial(sourceId: string): Promise<void> {
+    if (!token.value) return
+    try {
+      await deleteMaterial(sourceId, token.value)
+      materials.value = materials.value.filter((item) => item.source_id !== sourceId)
+      pushToast('Material deleted.', 'info')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Delete failed', 'error')
+    }
+  }
+
+  async function loadULRKnowledge(query = ''): Promise<void> {
+    if (!token.value) return
+    try {
+      ulrKnowledge.value = await fetchULRKnowledge(token.value, query)
+    } catch {
+      // Handled by api.ts unauthorized hook or view state
+    }
+  }
+
+  async function loadLearningHistory(): Promise<void> {
+    if (!token.value) return
+    try {
+      learningHistory.value = await fetchLearningHistory(token.value)
+    } catch {
+      // Ignore silent background refresh failures
+    }
+  }
+
+  async function loadRevisionPlans(): Promise<void> {
+    if (!token.value) return
+    try {
+      revisionPlans.value = await fetchRevisionPlans(token.value)
+    } catch {
+      // Ignore silent background refresh failures
+    }
+  }
+
+  async function checkAIStatus(): Promise<void> {
+    try {
+      aiStatus.value = await fetchAIStatus()
+    } catch {
+      aiStatus.value = null
+    }
+  }
+
   return {
     health,
     healthError,
@@ -313,6 +379,10 @@ export const useAppStore = defineStore('app', () => {
     materialsError,
     uploadingMaterial,
     uploadError,
+    ulrKnowledge,
+    learningHistory,
+    revisionPlans,
+    aiStatus,
     totalSegments,
     searchQuery,
     toasts,
@@ -320,13 +390,18 @@ export const useAppStore = defineStore('app', () => {
     dismissToast,
     checkBackendHealth,
     checkBackendReadiness,
+    checkAIStatus,
     initSession,
     loadUser,
     loadMaterials,
+    loadULRKnowledge,
+    loadLearningHistory,
+    loadRevisionPlans,
     login,
     register,
     logout,
     uploadNewMaterial,
     refreshMaterialStatus,
+    removeMaterial,
   }
 })
