@@ -22,7 +22,12 @@ class Settings(BaseModel):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "https://aneeshbridge.vercel.app",
+        ]
+    )
 
     # Database configuration (Stage 3, Cycle 2)
     database_url: str | None = None
@@ -83,7 +88,7 @@ def _parse_bool(val: str | None, default: bool) -> bool:
 def _parse_cors(val: str | None) -> list[str] | None:
     if val is None or not val.strip():
         return None
-    return [item.strip() for item in val.split(",") if item.strip()]
+    return [item.strip().rstrip("/") for item in val.split(",") if item.strip()]
 
 
 def load_settings(env_file: Path | str | None = ".env") -> Settings:
