@@ -8,9 +8,12 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
+    Integer,
     JSON,
     String,
     Text,
@@ -177,3 +180,172 @@ class LearningArtifact(Base):
     source_references: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class AIProviderConnection(Base):
+    """User-owned external AI provider connection (never stores plaintext keys)."""
+
+    __tablename__ = "ai_provider_connections"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider_id", name="uq_ai_provider_conn_user_provider"),
+        Index("ix_ai_provider_conn_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="connected")
+    last_validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column("metadata", JSON_VARIANT, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+    credential: Mapped[AICredential | None] = relationship(
+        back_populates="connection", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class AICredential(Base):
+    """Envelope-encrypted BYOK credential metadata."""
+
+    __tablename__ = "ai_credentials"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_provider_connections.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    wrapped_dek: Mapped[str] = mapped_column(Text, nullable=False)
+    algorithm: Mapped[str] = mapped_column(String(64), nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    connection: Mapped[AIProviderConnection] = relationship(back_populates="credential")
+
+
+class AIModelCatalog(Base):
+    """Global normalised AI model catalogue entry."""
+
+    __tablename__ = "ai_model_catalog"
+    __table_args__ = (
+        UniqueConstraint("provider_id", "model_id", name="uq_ai_model_catalog_provider_model"),
+        Index("ix_ai_model_catalog_provider_free", "provider_id", "free_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    provider_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    model_organization: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    maximum_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    capabilities: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    input_modalities: Mapped[list[str]] = mapped_column(JSON_VARIANT, nullable=False, default=list)
+    output_modalities: Mapped[list[str]] = mapped_column(JSON_VARIANT, nullable=False, default=list)
+    pricing: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    free_status: Mapped[str] = mapped_column(String(48), nullable=False, default="unknown")
+    lifecycle: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    availability: Mapped[str] = mapped_column(String(32), nullable=False, default="listed")
+    raw_metadata: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    catalogue_source: Mapped[str] = mapped_column(String(64), nullable=False, default="provider_catalogue")
+    last_refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AIModelPreference(Base):
+    """User default and per-task model selection preferences."""
+
+    __tablename__ = "ai_model_preferences"
+    __table_args__ = (
+        UniqueConstraint("user_id", "scope", "task_id", name="uq_ai_model_pref_user_scope_task"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    scope: Mapped[str] = mapped_column(String(32), nullable=False)  # "default" | "task"
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False, default="__default__")
+    provider_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    selection_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="inherit")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class AIRoutingPreference(Base):
+    """User routing, cost, provider priority, and BYOK fallback policies."""
+
+    __tablename__ = "ai_routing_preferences"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    routing_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="default")
+    fallback_policy: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
+    provider_priority: Mapped[list[str]] = mapped_column(JSON_VARIANT, nullable=False, default=list)
+    prefer_free: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    allow_paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    unknown_price_policy: Mapped[str] = mapped_column(String(32), nullable=False, default="allow")
+    max_estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    automatic_selection_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class AIUsageEvent(Base):
+    """Metadata-only AI request usage and cost tracking record."""
+
+    __tablename__ = "ai_usage_events"
+    __table_args__ = (
+        Index("ix_ai_usage_events_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provider_reported_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
+    cost_source: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    duration_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="succeeded")
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    fallback_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class AIAuditEvent(Base):
+    """Security audit trail for BYOK connection and preference changes."""
+
+    __tablename__ = "ai_audit_events"
+    __table_args__ = (
+        Index("ix_ai_audit_events_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    connection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
