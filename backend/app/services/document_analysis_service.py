@@ -523,7 +523,7 @@ class DocumentAnalysisService:
             session=self._session,
             user_id=user_id,
         )
-        doc_context = hdoc.to_shared_context_dict(max_sections=16, max_chars_per_section=1400)
+        doc_context = hdoc.to_shared_context_dict(max_sections=60, max_chars_per_section=3000)
 
         async def _run_summary() -> dict[str, Any]:
             payload, model_id = await _call_provider_async(
@@ -613,8 +613,8 @@ class DocumentAnalysisService:
                 batch2_raw = []
             else:
                 batch1_raw, batch2_raw = await asyncio.gather(
-                    _run_quiz_batch(1, 25),
-                    _run_quiz_batch(2, 25),
+                    _run_quiz_batch(1, 26),
+                    _run_quiz_batch(2, 26),
                 )
         except ProviderError as exc:
             msg = str(exc)

@@ -129,14 +129,15 @@ CURATE_QUIZ_BATCH_TEMPLATE = PromptTemplate(
 
 CURATE_SUMMARY_TEMPLATE = PromptTemplate(
     prompt_id="bridge.curate_summary",
-    version="1.0.0",
+    version="1.1.0",
     operation="CURATE_SUMMARY",
-    task="Generate a clear, comprehensive, source-grounded study summary of the uploaded material.",
+    task="Generate a thorough, comprehensive, source-grounded study summary covering every major section of the uploaded chapter.",
     required_inputs=("filename", "document_context"),
     optional_inputs=(),
     constraints=(
-        "Capture the central idea, chapter overview, key takeaways, and exam highlights.",
-        "Preserve exact scientific terminology and LaTeX equations where relevant.",
+        "Cover EVERY major section and topic across the entire document_context; do not stop after the first few pages.",
+        "Write a rich 3-5 paragraph `chapter_overview`, 8-15 specific `key_takeaways`, and 6-12 `exam_highlights`.",
+        "Preserve exact scientific terminology and LaTeX equations (wrapped in $...$) where relevant.",
         "Never invent facts not supported by document_context.",
     ),
     output_schema_hint='{"title": str, "central_idea": str, "chapter_overview": str, "key_takeaways": [str], "exam_highlights": [str]}',
@@ -144,15 +145,18 @@ CURATE_SUMMARY_TEMPLATE = PromptTemplate(
 
 CURATE_KNOWLEDGE_TEMPLATE = PromptTemplate(
     prompt_id="bridge.curate_knowledge",
-    version="1.0.0",
+    version="1.1.0",
     operation="CURATE_KNOWLEDGE",
     task=(
-        "Extract ONLY genuine, complete scientific/mathematical formulas (as clean LaTeX), "
-        "authoritative definitions/key answers, and core concepts with their relationships."
+        "Exhaustively extract ALL genuine, complete scientific/mathematical formulas (as clean LaTeX), "
+        "ALL authoritative definitions/laws/methods, and ALL core concepts with their prerequisites and relationships "
+        "across the ENTIRE chapter."
     ),
     required_inputs=("filename", "document_context"),
     optional_inputs=(),
     constraints=(
+        "Be EXHAUSTIVE across all sections of document_context — for a full chapter, extract ALL formulas present, 8-20+ core concepts, and 8-20+ key definitions/terms/methods (never stop at just 1-2 items).",
+        "Exclude trivial page numbers, figure labels, or broken fragments; every formula must be a complete, meaningful mathematical or scientific expression in clean LaTeX (without outer $ delimiters).",
         "NEVER include trivial arithmetic, figure numbers, or fragment equations like '100 = (5.1)' or 'g = 100g'.",
         "Every formula MUST be valid, compilable LaTeX (without surrounding $ signs in the `latex` field) with variable meanings and context.",
         "Distinguish formulas/definitions (for Knowledge Library) from concepts & relationships (for Explore Concepts).",
