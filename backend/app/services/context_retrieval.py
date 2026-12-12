@@ -45,8 +45,8 @@ class ContextRetrievalService:
         user_id: uuid.UUID,
         query: str,
         ulr_docs: list[tuple[uuid.UUID, ULRDocument]],
-        max_chars: int = 4000,
-        max_items: int = 10,
+        max_chars: int = 12000,
+        max_items: int = 30,
     ) -> RetrievedContext:
         """Return relevant ULR items owned by `user_id`, bounded by `max_chars`."""
         tokens = {t.strip(".,?!:;").lower() for t in query.split() if len(t.strip(".,?!:;")) > 2}
