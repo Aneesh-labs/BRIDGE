@@ -63,23 +63,56 @@ DEFINE_TEMPLATE = PromptTemplate(
 
 QUIZ_TEMPLATE = PromptTemplate(
     prompt_id="bridge.quiz",
-    version="1.0.0",
+    version="2.0.0",
     operation="QUIZ",
-    task="Generate assessment questions testing genuine understanding with clear explanations.",
+    task="Generate non-duplicate, source-grounded assessment questions (conceptual, factual, application, numerical, multi-step, misconception) with verified answers and plausible distractors.",
     required_inputs=("source_label", "count"),
-    optional_inputs=("types", "difficulty", "sources"),
+    optional_inputs=("types", "difficulty", "sources", "outline", "equations"),
     constraints=(
         "Exactly one unambiguously correct answer for single-answer MCQs.",
         "Use plausible distractors based on common misconceptions; avoid answer leakage.",
-        "Do not test content outside the supplied grounding scope.",
+        "Every question MUST include a source_reference, concept, category, difficulty, and explanation.",
+        "Do not generate duplicate questions or questions unsupported by the supplied source.",
     ),
-    output_schema_hint='{"source_label": str, "difficulty": str, "questions": [{"question_id": str, "question_type": "mcq"|"short_answer"|"numerical"|"true_false", "prompt": str, "options": [str], "correct_answer": str, "explanation": str}]}',
+    output_schema_hint='{"source_label": str, "difficulty": str, "questions": [{"question_id": str, "question_type": "mcq"|"short_answer"|"numerical"|"true_false", "category": "conceptual"|"factual"|"application"|"numerical"|"multi_step"|"misconception", "difficulty": "easy"|"medium"|"hard", "concept": str, "source_reference": str, "prompt": str, "options": [str], "correct_answer": str, "explanation": str}]}',
+)
+
+ANALYZE_NOTES_TEMPLATE = PromptTemplate(
+    prompt_id="bridge.analyze_notes",
+    version="2.0.0",
+    operation="ANALYZE_NOTES",
+    task="Produce deeply analytical, source-grounded study notes capturing central ideas, definitions, terminology, laws, equations with variable meanings, derivations, worked examples, relationships, misconceptions, and exam points.",
+    required_inputs=("filename", "document_context"),
+    optional_inputs=("focus_sections",),
+    constraints=(
+        "Preserve the source's exact meaning, equations, and page/section provenance.",
+        "Clearly distinguish source-derived facts from any supplementary explanation.",
+        "Never invent facts, equations, or citations not supported by the document_context.",
+    ),
+    output_schema_hint='{"title": str, "central_idea": str, "definitions": [{"term": str, "statement": str, "source_ref": str}], "terminology": [{"term": str, "meaning": str}], "principles_and_laws": [{"name": str, "statement": str, "source_ref": str}], "equations": [{"expression": str, "variables": [str], "usage": str, "source_ref": str}], "derivations": [{"title": str, "steps": [str]}], "examples": [{"title": str, "walkthrough": str, "source_ref": str}], "important_facts": [str], "concept_relationships": [{"from": str, "relation": str, "to": str}], "common_misconceptions": [{"misconception": str, "correction": str}], "exam_points": [str], "supplementary_notes": [str]}',
+)
+
+ANALYZE_SECTION_TEMPLATE = PromptTemplate(
+    prompt_id="bridge.analyze_section",
+    version="2.0.0",
+    operation="ANALYZE_SECTION",
+    task="Perform a first-class deep analysis of a single document section grounded in its text and surrounding document outline.",
+    required_inputs=("section", "document_outline"),
+    optional_inputs=("key_equations",),
+    constraints=(
+        "Ground every claim in the section text and document_outline.",
+        "Do not output a generic template; reflect the actual mechanisms, equations, and examples in this section.",
+        "Never fabricate equations or unsupported claims.",
+    ),
+    output_schema_hint='{"section_id": str, "title": str, "source_location": str, "core_objective": str, "key_concepts": [str], "detailed_explanation": str, "logical_structure": [str], "important_relationships": [str], "equations_and_examples": [{"item": str, "explanation": str}], "prerequisites": [str], "connections_to_other_sections": [str], "potential_misunderstandings": [str], "understanding_questions": [{"question": str, "expected_insight": str}]}',
 )
 
 _TEMPLATES: dict[str, PromptTemplate] = {
     "EXPLAIN": EXPLAIN_TEMPLATE,
     "DEFINE": DEFINE_TEMPLATE,
     "QUIZ": QUIZ_TEMPLATE,
+    "ANALYZE_NOTES": ANALYZE_NOTES_TEMPLATE,
+    "ANALYZE_SECTION": ANALYZE_SECTION_TEMPLATE,
 }
 
 

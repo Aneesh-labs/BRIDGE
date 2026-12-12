@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from ...core.exceptions import AppException
 from ...db.session import get_db_session
 from ...repositories.domain import LearningArtifactRepository
 from ...services.assessment_service import AssessmentService
+from ...services.document_analysis_service import DocumentAnalysisService
 from ...services.learning_api_service import LearningAPIService
 from ..deps import get_app_settings, get_current_user_id
 
@@ -47,10 +48,21 @@ class QuizSubmitRequest(BaseModel):
     answers: dict[str, str]
 
 
+class AnalyzeNotesRequest(BaseModel):
+    source_id: uuid.UUID
+
+
+class AnalyzeSectionsRequest(BaseModel):
+    source_id: uuid.UUID
+    section_ids: list[str] | None = None
+    max_sections: int = Field(default=6, ge=1, le=12)
+
+
 class LearningArtifactResponse(BaseModel):
     artifact_id: uuid.UUID
     artifact_type: str
     content: dict[str, Any]
+    perf: dict[str, Any] | None = None
 
 
 class QuizEvaluationItem(BaseModel):
@@ -92,6 +104,13 @@ def _get_learning_service(
     settings: Settings = Depends(get_app_settings),
 ) -> LearningAPIService:
     return LearningAPIService(session=session, settings=settings)
+
+
+def _get_analysis_service(
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> DocumentAnalysisService:
+    return DocumentAnalysisService(session=session, settings=settings)
 
 
 @router.post("/explain", response_model=LearningArtifactResponse)
@@ -137,20 +156,65 @@ async def define_term(
 @router.post("/quiz", response_model=LearningArtifactResponse)
 async def generate_quiz(
     payload: QuizRequest,
+    request: Request,
     user_id: uuid.UUID = Depends(get_current_user_id),
-    service: LearningAPIService = Depends(_get_learning_service),
+    analysis_service: DocumentAnalysisService = Depends(_get_analysis_service),
 ) -> LearningArtifactResponse:
-    art_id, artifact = await service.generate_quiz(
+    art_id, artifact, perf = await analysis_service.generate_grounded_quiz(
         user_id=user_id,
         topic=payload.topic.strip(),
         count=payload.count,
         difficulty=payload.difficulty,
         source_ids=payload.source_ids,
+        request_id=getattr(request.state, "request_id", None),
     )
     return LearningArtifactResponse(
         artifact_id=art_id,
         artifact_type=artifact.artifact_type,
         content=artifact.model_dump(mode="json"),
+        perf=perf,
+    )
+
+
+@router.post("/analyze-notes", response_model=LearningArtifactResponse)
+async def analyze_notes(
+    payload: AnalyzeNotesRequest,
+    request: Request,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    analysis_service: DocumentAnalysisService = Depends(_get_analysis_service),
+) -> LearningArtifactResponse:
+    res = await analysis_service.analyze_notes(
+        user_id=user_id,
+        source_id=payload.source_id,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return LearningArtifactResponse(
+        artifact_id=res.artifact_id,
+        artifact_type=res.artifact_type,
+        content=res.content,
+        perf=res.perf,
+    )
+
+
+@router.post("/analyze-sections", response_model=LearningArtifactResponse)
+async def analyze_sections(
+    payload: AnalyzeSectionsRequest,
+    request: Request,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    analysis_service: DocumentAnalysisService = Depends(_get_analysis_service),
+) -> LearningArtifactResponse:
+    res = await analysis_service.analyze_sections(
+        user_id=user_id,
+        source_id=payload.source_id,
+        section_ids=payload.section_ids,
+        max_sections=payload.max_sections,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return LearningArtifactResponse(
+        artifact_id=res.artifact_id,
+        artifact_type=res.artifact_type,
+        content=res.content,
+        perf=res.perf,
     )
 
 

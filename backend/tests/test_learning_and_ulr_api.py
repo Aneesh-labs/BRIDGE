@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from app.api.routes.learn import _get_learning_service
+from app.api.routes.learn import _get_analysis_service, _get_learning_service
 from app.bridge_language.providers import DeterministicFakeProvider
 from app.core.config import Settings
 from app.core.security import create_access_token
@@ -19,6 +19,7 @@ from app.repositories.domain import (
     LearningSessionRepository,
     SourceRecordRepository,
 )
+from app.services.document_analysis_service import DocumentAnalysisService
 from app.services.learning_api_service import LearningAPIService
 from app.ulr.schema import (
     ULRConcept,
@@ -198,8 +199,16 @@ def test_learn_explain_define_quiz_submit_and_revision(monkeypatch) -> None:
             provider_override=DeterministicFakeProvider(),
         )
 
+    def _fake_analysis_service():
+        return DocumentAnalysisService(
+            session=SimpleNamespace(),
+            settings=settings,
+            provider_override=DeterministicFakeProvider(),
+        )
+
     app.dependency_overrides[get_db_session] = _fake_session
     app.dependency_overrides[_get_learning_service] = _fake_learning_service
+    app.dependency_overrides[_get_analysis_service] = _fake_analysis_service
     client = TestClient(app)
     headers = _auth_headers(settings, user_id)
 
