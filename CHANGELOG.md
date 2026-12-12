@@ -1,5 +1,13 @@
 # CHANGELOG.md
 
+## [AI Provider & Model Hub v2.0] - 2026-12-12
+### Added
+- **Domain & Task Registry (`b7a3bd7`):** Provider-independent `NormalizedModel`, tri-state `ModelCapabilities`, `PricingInfo`, `NormalizedAIRequest`/`Response`, `StreamEvent`, `AIHubError` taxonomy, and `DEFAULT_TASK_REGISTRY` (10 tasks).
+- **Model Catalogue & Provider Adapters (`f55ee0d`):** `ModelCatalogueService` with strict `VERIFIED_ZERO_TOKEN_PRICING` classification and stale-cache preservation, plus `GeminiAdapter`, `AnthropicAdapter`, and `OpenRouterAdapter`.
+- **Envelope Encryption (`95f8679`):** `EnvelopeEncryptionService` (AES-256-GCM with per-credential random 256-bit DEK, AAD binding, key versioning/rotation) and `BRIDGE_BYOK_ENABLED` / `BRIDGE_AI_ENCRYPTION_MASTER_KEY` config.
+- **DB, Routing, Gateway & API (`04bd566`):** Alembic `0003_add_ai_provider_hub`, `AIHubRepository`, `CompatibilityEngine`, `RoutingEngine`, BYOK-only fallback, `AIGatewayService` with circuit breaker & usage tracking, and `/api/v1/ai/*` routes.
+- **Settings -> AI & Models UI & Service Migration (`c903f13`):** 6-tab `AIModelHubSection.vue` (Overview, Connections, Model Explorer, Task Models, Routing Preferences, Usage & Costs), `useAIHubStore`, and `GatewayAIProviderAdapter` wired into `LearningAPIService` and `DocumentAnalysisService`.
+
 ## [Stage 5.5 - 3-Role Analyse Notes, Zero-Error KaTeX & Multi-PDF Practice] - 2026-12-12
 ### Added
 - **Backend 3-Role Analyse Notes (`0915913`):** Added `CURATE_QUIZ_BATCH`, `CURATE_SUMMARY`, and `CURATE_KNOWLEDGE` prompt templates (`backend/app/ai/prompts/templates.py`), `max_output_tokens=8192` default (`backend/app/ai/gemini_provider.py`), and `analyze_material_full()` (`backend/app/services/document_analysis_service.py`) running Summary, Knowledge/Formulas, and two parallel 25-MCQ batches concurrently via `asyncio.gather` and persisting `MaterialSummary`, `MaterialKnowledge`, and `MaterialQuizBank` (50 MCQs) in PostgreSQL.
