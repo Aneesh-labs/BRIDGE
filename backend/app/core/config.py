@@ -46,6 +46,15 @@ class Settings(BaseModel):
     jwt_secret_key: SecretStr = Field(default=SecretStr("dev-insecure-jwt-secret-change-in-prod"))
     jwt_expire_minutes: int = Field(default=60, ge=5, le=10080)
 
+    # AI Provider & Model Hub (BYOK) configuration
+    byok_enabled: bool = False
+    ai_encryption_master_key: SecretStr | None = None
+    ai_encryption_key_version: int = Field(default=1, ge=1)
+    ai_encryption_previous_keys: dict[int, SecretStr] = Field(default_factory=dict)
+    ai_catalogue_cache_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    ai_request_timeout_seconds: float = Field(default=45.0, gt=0.0, le=300.0)
+    ai_max_concurrent_requests: int = Field(default=12, ge=1, le=200)
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _normalize_database_url(cls, v: str | None) -> str | None:
@@ -142,6 +151,18 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         kwargs["jwt_secret_key"] = SecretStr(v.strip())
     if (v := get_val("BRIDGE_JWT_EXPIRE_MINUTES")) is not None:
         kwargs["jwt_expire_minutes"] = int(v)
+    if (v := get_val("BRIDGE_BYOK_ENABLED")) is not None:
+        kwargs["byok_enabled"] = _parse_bool(v, False)
+    if (v := get_val("BRIDGE_AI_ENCRYPTION_MASTER_KEY")) is not None and v.strip():
+        kwargs["ai_encryption_master_key"] = SecretStr(v.strip())
+    if (v := get_val("BRIDGE_AI_ENCRYPTION_KEY_VERSION")) is not None:
+        kwargs["ai_encryption_key_version"] = int(v)
+    if (v := get_val("BRIDGE_AI_CATALOGUE_CACHE_TTL_SECONDS")) is not None:
+        kwargs["ai_catalogue_cache_ttl_seconds"] = int(v)
+    if (v := get_val("BRIDGE_AI_REQUEST_TIMEOUT_SECONDS")) is not None:
+        kwargs["ai_request_timeout_seconds"] = float(v)
+    if (v := get_val("BRIDGE_AI_MAX_CONCURRENT_REQUESTS")) is not None:
+        kwargs["ai_max_concurrent_requests"] = int(v)
 
     return Settings(**kwargs)
 
