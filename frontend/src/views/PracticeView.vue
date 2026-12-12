@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import KatexFormula from '@/components/KatexFormula.vue'
 import { generateQuiz, submitQuizAnswers, type QuizSubmitResponse } from '@/services/api'
 import { useAppStore } from '@/stores/app'
@@ -11,8 +12,15 @@ interface GeneratedQuestion {
   options: string[]
 }
 
+const route = useRoute()
 const store = useAppStore()
-const topic = ref('')
+const topic = ref(typeof route.query.topic === 'string' ? route.query.topic : '')
+
+onMounted(() => {
+  if (!topic.value && typeof route.query.topic === 'string') {
+    topic.value = route.query.topic
+  }
+})
 const questionCount = ref(3)
 const difficulty = ref<'easy' | 'medium' | 'hard'>('medium')
 const generating = ref(false)

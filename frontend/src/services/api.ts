@@ -393,3 +393,37 @@ export async function fetchRevisionPlans(token: string): Promise<RevisionPlanRes
 export async function fetchAIStatus(): Promise<AIStatusResponse> {
   return requestJson<AIStatusResponse>('/ai/status', { skipUnauthorizedHook: true })
 }
+
+export async function analyzeMaterialNotes(
+  token: string,
+  sourceId: string,
+): Promise<LearningArtifactPayload> {
+  return requestJson<LearningArtifactPayload>('/learn/analyze-notes', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source_id: sourceId }),
+    timeoutMs: 60000,
+  })
+}
+
+export async function analyzeMaterialSections(
+  token: string,
+  sourceId: string,
+  maxSections = 6,
+): Promise<LearningArtifactPayload> {
+  return requestJson<LearningArtifactPayload>('/learn/analyze-sections', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source_id: sourceId, max_sections: maxSections }),
+    timeoutMs: 60000,
+  })
+}
+
+export async function fetchMaterialULR(
+  token: string,
+  sourceId: string,
+): Promise<{ source_id: string; original_filename: string; processing_status: string; summary: ULRSummary; ulr: Record<string, unknown> }> {
+  return requestJson(`/materials/${encodeURIComponent(sourceId)}/ulr`, { token })
+}

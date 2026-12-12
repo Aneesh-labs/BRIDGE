@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import KatexFormula from '@/components/KatexFormula.vue'
+import { analyzeMaterialNotes, type LearningArtifactPayload } from '@/services/api'
 import { useAppStore, type MaterialItem } from '@/stores/app'
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -10,6 +12,24 @@ const isDragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const validationError = ref<string | null>(null)
 const selectedMaterial = ref<MaterialItem | null>(null)
+
+const statusFilter = ref<'all' | 'completed' | 'processing' | 'failed'>('all')
+const filterText = ref('')
+const analyzingId = ref<string | null>(null)
+const notesResult = ref<LearningArtifactPayload | null>(null)
+const notesError = ref<string | null>(null)
+
+const filteredMaterials = computed(() => {
+  const q = filterText.value.trim().toLowerCase()
+  return store.materials.filter((item) => {
+    const statusOk = statusFilter.value === 'all' || item.processing_status === statusFilter.value
+    const textOk =
+      !q ||
+      item.original_filename.toLowerCase().includes(q) ||
+      item.media_type.toLowerCase().includes(q)
+    return statusOk && textOk
+  })
+})
 
 function triggerBrowse(): void {
   fileInput.value?.click()
@@ -62,6 +82,21 @@ async function openDetails(item: MaterialItem): Promise<void> {
   }
 }
 
+async function handleAnalyzeNotes(item: MaterialItem): Promise<void> {
+  if (!store.token) return
+  analyzingId.value = item.source_id
+  notesError.value = null
+  try {
+    notesResult.value = await analyzeMaterialNotes(store.token, item.source_id)
+    store.pushToast(`Notes analysis ready for "${item.original_filename}".`, 'success')
+  } catch (err) {
+    notesError.value = err instanceof Error ? err.message : 'Notes analysis failed'
+    store.pushToast(notesError.value, 'error')
+  } finally {
+    analyzingId.value = null
+  }
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -94,15 +129,15 @@ onMounted(() => {
         <p class="eyebrow">Layer 1 · Original Material</p>
         <h1>My Materials</h1>
         <p class="lead">
-          Upload study documents to preserve originals and extract Universal Learning Representation (ULR) segments.
+          Upload study documents to preserve originals, build ULR representations, and run AI notes analysis.
         </p>
       </div>
       <div class="formats-row" aria-label="Supported formats">
-        <span class="badge">PDF</span>
-        <span class="badge">DOCX</span>
-        <span class="badge">TXT</span>
-        <span class="badge">MD</span>
-        <span class="badge">PNG / JPEG</span>
+        <span class="badge badge--teal">PDF</span>
+        <span class="badge badge--teal">DOCX</span>
+        <span class="badge badge--teal">TXT</span>
+        <span class="badge badge--teal">MD</span>
+        <span class="badge badge--teal">PNG / JPEG</span>
         <span class="badge badge--accent">Max 25 MB</span>
       </div>
     </header>
@@ -123,14 +158,14 @@ onMounted(() => {
         @change="handleFiles(($event.target as HTMLInputElement).files)"
       />
       <div class="dropzone__icon" aria-hidden="true">
-        <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
           <path d="M12 16V4M7 9l5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         </svg>
       </div>
       <h2>Drop your study material here</h2>
       <p class="dropzone__sub">
-        Supports PDF, DOCX, TXT, Markdown, PNG, and JPEG up to 25 MB. Files are validated, hashed, and persisted to your account.
+        Supports PDF, DOCX, TXT, Markdown, PNG, and JPEG up to 25 MB. Files are validated, hashed, and persisted.
       </p>
       <button
         type="button"
@@ -147,26 +182,41 @@ onMounted(() => {
 
     <section class="card">
       <div class="table-head">
-        <h2>Uploaded Materials ({{ store.materials.length }})</h2>
-        <button
-          type="button"
-          class="btn btn--secondary btn--sm"
-          :disabled="store.loadingMaterials"
-          @click="store.loadMaterials()"
-        >
-          {{ store.loadingMaterials ? 'Refreshing...' : 'Refresh List' }}
-        </button>
+        <h2>Uploaded Materials ({{ filteredMaterials.length }})</h2>
+        <div class="filter-bar">
+          <input
+            v-model="filterText"
+            type="search"
+            class="filter-input"
+            placeholder="Filter by filename..."
+            aria-label="Filter uploaded materials"
+          />
+          <select v-model="statusFilter" class="filter-select" aria-label="Filter by status">
+            <option value="all">All statuses</option>
+            <option value="completed">Completed</option>
+            <option value="processing">Processing</option>
+            <option value="failed">Failed</option>
+          </select>
+          <button
+            type="button"
+            class="btn btn--secondary btn--sm"
+            :disabled="store.loadingMaterials"
+            @click="store.loadMaterials()"
+          >
+            {{ store.loadingMaterials ? 'Refreshing...' : 'Refresh' }}
+          </button>
+        </div>
       </div>
 
       <p v-if="store.materialsError" class="dropzone__err" role="alert">{{ store.materialsError }}</p>
 
       <div v-if="store.loadingMaterials && store.materials.length === 0" class="skeleton-list">
-        <div class="skeleton" style="height: 36px; width: 100%" />
-        <div class="skeleton" style="height: 36px; width: 100%" />
+        <div class="skeleton" style="height: 44px; width: 100%" />
+        <div class="skeleton" style="height: 44px; width: 100%" />
       </div>
 
-      <p v-else-if="store.materials.length === 0" class="empty-msg">
-        No materials uploaded yet. Upload a supported file above to start building your knowledge library.
+      <p v-else-if="filteredMaterials.length === 0" class="empty-msg">
+        No matching materials found. Upload a supported file above to start.
       </p>
 
       <div v-else class="table-wrap">
@@ -182,16 +232,16 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in store.materials" :key="item.source_id">
+            <tr v-for="item in filteredMaterials" :key="item.source_id">
               <td class="cell-name">{{ item.original_filename }}</td>
-              <td><span class="badge badge--accent">{{ item.media_type }}</span></td>
+              <td><span class="badge badge--teal">{{ item.media_type }}</span></td>
               <td>{{ formatBytes(item.file_size) }}</td>
               <td>{{ formatDate(item.created_at) }}</td>
               <td>
                 <span
                   class="badge"
                   :class="
-                    item.processing_status === 'processed'
+                    item.processing_status === 'completed' || item.processing_status === 'processed'
                       ? 'badge--ok'
                       : item.processing_status === 'failed'
                         ? 'badge--err'
@@ -204,6 +254,14 @@ onMounted(() => {
               <td class="cell-actions">
                 <button
                   type="button"
+                  class="btn btn--primary btn--sm"
+                  :disabled="analyzingId === item.source_id"
+                  @click="handleAnalyzeNotes(item)"
+                >
+                  {{ analyzingId === item.source_id ? 'Analyzing...' : 'Analyze Notes' }}
+                </button>
+                <button
+                  type="button"
                   class="btn btn--secondary btn--sm"
                   @click="openDetails(item)"
                 >
@@ -212,9 +270,9 @@ onMounted(() => {
                 <button
                   type="button"
                   class="btn btn--secondary btn--sm"
-                  @click="store.refreshMaterialStatus(item.source_id)"
+                  @click="store.removeMaterial(item.source_id)"
                 >
-                  Refresh
+                  Delete
                 </button>
               </td>
             </tr>
@@ -223,6 +281,43 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- Notes Analysis Modal -->
+    <div
+      v-if="notesResult"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="notes-modal-title"
+      @click.self="notesResult = null"
+    >
+      <div class="modal modal--wide card">
+        <div class="modal__head">
+          <div>
+            <span class="badge badge--violet">AI Notes Intelligence</span>
+            <h2 id="notes-modal-title">{{ String(notesResult.content.title || 'Notes Analysis') }}</h2>
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm" @click="notesResult = null">Close</button>
+        </div>
+
+        <p class="notes-idea"><strong>Central Idea:</strong> {{ String(notesResult.content.central_idea || '') }}</p>
+
+        <div v-if="(notesResult.content.equations as string[] | undefined)?.length" class="notes-block">
+          <h3>Key Equations</h3>
+          <div v-for="(eq, idx) in (notesResult.content.equations as Array<string | { expression?: string }>)" :key="idx">
+            <KatexFormula :expression="typeof eq === 'string' ? eq : (eq.expression || '')" display-mode />
+          </div>
+        </div>
+
+        <div v-if="(notesResult.content.exam_points as string[] | undefined)?.length" class="notes-block">
+          <h3>Exam-Relevant Points</h3>
+          <ul>
+            <li v-for="(pt, idx) in (notesResult.content.exam_points as string[])" :key="idx">{{ pt }}</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Material Details Modal -->
     <div
       v-if="selectedMaterial"
       class="modal-backdrop"
@@ -242,17 +337,11 @@ onMounted(() => {
           <div class="detail-row"><span>Source ID</span><code>{{ selectedMaterial.source_id }}</code></div>
           <div class="detail-row"><span>Media Type</span><strong>{{ selectedMaterial.media_type }}</strong></div>
           <div class="detail-row"><span>File Size</span><strong>{{ formatBytes(selectedMaterial.file_size) }}</strong></div>
-          <div class="detail-row"><span>Processing Status</span><strong>{{ selectedMaterial.processing_status }}</strong></div>
+          <div class="detail-row"><span>Status</span><strong>{{ selectedMaterial.processing_status }}</strong></div>
           <div class="detail-row"><span>Uploaded</span><strong>{{ formatDate(selectedMaterial.created_at) }}</strong></div>
-          <div v-if="selectedMaterial.segment_count !== undefined" class="detail-row">
-            <span>Extracted Segments</span><strong>{{ selectedMaterial.segment_count }}</strong>
+          <div v-if="(selectedMaterial.segment_count ?? selectedMaterial.ulr_summary?.segment_count) !== undefined" class="detail-row">
+            <span>Segments</span><strong>{{ selectedMaterial.segment_count ?? selectedMaterial.ulr_summary?.segment_count }}</strong>
           </div>
-        </div>
-        <div v-if="selectedMaterial.warnings && selectedMaterial.warnings.length > 0" class="warnings-box">
-          <strong>Ingestion Warnings</strong>
-          <ul>
-            <li v-for="w in selectedMaterial.warnings" :key="w">{{ w }}</li>
-          </ul>
         </div>
       </div>
     </div>
@@ -303,12 +392,9 @@ onMounted(() => {
 
 .dropzone {
   text-align: center;
-  padding: var(--space-10) var(--space-6);
+  padding: var(--space-8) var(--space-6);
   border: 2px dashed var(--color-border-strong);
   background: var(--color-surface);
-  transition:
-    border-color var(--duration-fast) var(--ease-standard),
-    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .dropzone--active {
@@ -343,6 +429,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
@@ -350,6 +437,22 @@ onMounted(() => {
 .table-head h2 {
   margin: 0;
   font-size: var(--text-lg);
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.filter-input,
+.filter-select {
+  min-height: 36px;
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  font-size: var(--text-xs);
 }
 
 .skeleton-list {
@@ -394,13 +497,14 @@ onMounted(() => {
 
 .cell-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(17, 47, 42, 0.45);
+  background: rgba(14, 43, 38, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -411,20 +515,43 @@ onMounted(() => {
 .modal {
   max-width: 520px;
   width: 100%;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+.modal--wide {
+  max-width: 680px;
 }
 
 .modal__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
 
 .modal__head h2 {
-  margin: 0;
+  margin: var(--space-1) 0 0;
   font-size: var(--text-lg);
   word-break: break-word;
+}
+
+.notes-idea {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.notes-block h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.notes-block ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
 }
 
 .detail-grid {
@@ -446,18 +573,5 @@ onMounted(() => {
 .detail-row code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-}
-
-.warnings-box {
-  margin-top: var(--space-4);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--color-warning-soft);
-  font-size: var(--text-xs);
-}
-
-.warnings-box ul {
-  margin: var(--space-2) 0 0;
-  padding-left: 1.2rem;
 }
 </style>

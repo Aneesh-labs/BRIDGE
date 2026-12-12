@@ -1,5 +1,12 @@
 # CHANGELOG.md
 
+## [Stage 5.3 - Immersive Learning Experience] - 2026-12-12
+### Added
+- Dual-theme Light & Dark learning design system (`frontend/src/styles/tokens.css`, `global.css`) with activity-specific accents (teal Library, violet Exploration, amber Practice, cyan Revision) and `prefers-reduced-motion` support.
+- `App.vue` smooth page transitions (`page-fade`) and `AppShell.vue` theme switcher + purpose-designed mobile bottom navigation bar (`<=960px`, safe-area padding, `>=44px` touch targets).
+- `MaterialsView.vue` search/status filters and live AI Notes Intelligence modal (`POST /api/v1/learn/analyze-notes`).
+- `LibraryView.vue` filter tabs + `"Explain deeper"` / `"Practise"` contextual actions; `ExploreView.vue` interactive Kinematics SVG position plotter ($x(t) = v_0 t + \frac{1}{2}at^2$) with live sliders; `PracticeView.vue` `?topic=` query support.
+
 ## [Stage 5.4 - Performance & Document Intelligence Overhaul] - 2026-12-12
 ### Added
 - `PerformanceTrace` (`backend/app/core/perf.py`) and shared `get_shared_gemini_registry()` TTL cache (`backend/app/ai/gemini_registry.py`).

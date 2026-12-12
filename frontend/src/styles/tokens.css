@@ -1,32 +1,50 @@
-:root {
-  /* BRIDGE Editorial Palette */
-  --color-bg: #f7f7f2;
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Core Surfaces & Text */
+  --color-bg: #f6f7f3;
   --color-surface: #ffffff;
-  --color-surface-muted: #efefe8;
-  --color-surface-subtle: #f3f3ec;
+  --color-surface-muted: #eceee7;
+  --color-surface-subtle: #f2f4ed;
+  --color-surface-elevated: #ffffff;
 
-  --color-primary: #236b5e;
-  --color-primary-hover: #1b554b;
-  --color-primary-soft: #e3f0ed;
-  --color-forest: #173f38;
-  --color-forest-deep: #112f2a;
+  --color-text: #19221d;
+  --color-text-muted: #526058;
+  --color-text-subtle: #6e7b73;
+  --color-border: #dfe3da;
+  --color-border-strong: #c8cec2;
 
+  /* Brand Anchor */
+  --color-forest: #143b34;
+  --color-forest-deep: #0e2b26;
+  --color-primary: #1e6b5e;
+  --color-primary-hover: #17544a;
+  --color-primary-soft: #e2f1ee;
+
+  /* Purposeful Activity Accents */
+  --color-teal: #0f9d96;
+  --color-teal-soft: #e1f5f4;
+  --color-violet: #5b46c6;
+  --color-violet-soft: #eeecfb;
   --color-accent: #e6a65d;
   --color-accent-hover: #d89548;
-  --color-accent-soft: #f6dfc2;
+  --color-accent-soft: #f9e6cf;
+  --color-cyan: #0d7ea8;
+  --color-cyan-soft: #e5f5fa;
 
-  --color-text: #202923;
-  --color-text-muted: #5b665e;
-  --color-text-subtle: #737c75;
-  --color-border: #e1e3dc;
-  --color-border-strong: #cdd1c7;
-
-  --color-success: #1f7a4c;
-  --color-success-soft: #e6f4ec;
+  /* Semantic */
+  --color-success: #1b7a4b;
+  --color-success-soft: #e4f4ec;
   --color-warning: #9a5b13;
   --color-warning-soft: #fbf0e1;
   --color-error: #b42318;
   --color-error-soft: #fdecec;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(14, 43, 38, 0.05);
+  --shadow-md: 0 10px 26px rgba(14, 43, 38, 0.08);
+  --shadow-glow: 0 0 0 1px rgba(30, 107, 94, 0.14), 0 12px 28px rgba(14, 43, 38, 0.09);
 
   /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -38,7 +56,7 @@
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
   --text-2xl: 1.75rem;
-  --text-3xl: 2.125rem;
+  --text-3xl: 2.15rem;
 
   /* Spacing */
   --space-1: 0.25rem;
@@ -50,22 +68,63 @@
   --space-8: 2rem;
   --space-10: 2.5rem;
 
-  /* Radii & Shadows */
+  /* Radii */
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgba(23, 63, 56, 0.05);
-  --shadow-md: 0 6px 20px rgba(23, 63, 56, 0.07);
-
   /* Layout */
-  --sidebar-width: 248px;
-  --sidebar-collapsed-width: 76px;
+  --sidebar-width: 252px;
+  --sidebar-collapsed-width: 78px;
   --topbar-height: 64px;
+  --mobile-nav-height: 64px;
 
   /* Motion */
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --duration-fast: 150ms;
   --duration-normal: 220ms;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg: #0d1413;
+  --color-surface: #131d1b;
+  --color-surface-muted: #1b2825;
+  --color-surface-subtle: #162220;
+  --color-surface-elevated: #182522;
+
+  --color-text: #edf2ef;
+  --color-text-muted: #a6b6ae;
+  --color-text-subtle: #7f9188;
+  --color-border: #243531;
+  --color-border-strong: #324843;
+
+  --color-forest: #0f2c27;
+  --color-forest-deep: #091d19;
+  --color-primary: #39a998;
+  --color-primary-hover: #49bca9;
+  --color-primary-soft: rgba(57, 169, 152, 0.16);
+
+  --color-teal: #2dd4bf;
+  --color-teal-soft: rgba(45, 212, 191, 0.14);
+  --color-violet: #9d8df1;
+  --color-violet-soft: rgba(157, 141, 241, 0.16);
+  --color-accent: #f2b463;
+  --color-accent-hover: #f6c47f;
+  --color-accent-soft: rgba(242, 180, 99, 0.16);
+  --color-cyan: #4cc3f0;
+  --color-cyan-soft: rgba(76, 195, 240, 0.15);
+
+  --color-success: #4ade80;
+  --color-success-soft: rgba(74, 222, 128, 0.15);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(251, 191, 36, 0.15);
+  --color-error: #f87171;
+  --color-error-soft: rgba(248, 113, 113, 0.15);
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 0 1px rgba(57, 169, 152, 0.28), 0 12px 30px rgba(0, 0, 0, 0.45);
 }

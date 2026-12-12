@@ -4,11 +4,9 @@ import { useAppStore } from '@/stores/app'
 
 const store = useAppStore()
 
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  const prefix = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  return store.user?.display_name ? `${prefix}, ${store.user.display_name}.` : `${prefix}, Learner.`
-})
+const greeting = computed(() =>
+  store.user?.display_name ? `Welcome back, ${store.user.display_name}.` : 'Welcome back.',
+)
 
 const workflowSteps = computed(() => [
   {
@@ -17,6 +15,7 @@ const workflowSteps = computed(() => [
     title: 'Upload & Segment Material',
     description: 'Preserve PDF, DOCX, Markdown, or image notes and extract structured segments.',
     to: '/materials',
+    accent: 'teal',
     progress: store.materials.length > 0 ? 100 : 0,
     statusLabel: store.materials.length > 0 ? `${store.materials.length} uploaded` : 'Ready to start',
   },
@@ -26,18 +25,17 @@ const workflowSteps = computed(() => [
     title: 'Explore Concepts & Derivations',
     description: 'Inspect definitions, equations, prerequisites, and traceable source provenance.',
     to: '/explore',
+    accent: 'violet',
     progress: store.totalSegments > 0 ? 50 : 0,
-    statusLabel:
-      store.totalSegments > 0
-        ? `${store.totalSegments} segments`
-        : 'Awaiting material',
+    statusLabel: store.totalSegments > 0 ? `${store.totalSegments} segments` : 'Awaiting material',
   },
   {
     id: '03',
     subject: 'Layer 3 · Practice',
     title: 'Test Conceptual Mastery',
-    description: 'Work through structured checks and inspect step-by-step explanations.',
+    description: 'Work through grounded checks and inspect step-by-step explanations.',
     to: '/practice',
+    accent: 'amber',
     progress: (store.learningHistory?.practice_attempts ?? 0) > 0 ? 100 : 0,
     statusLabel:
       store.learningHistory?.average_accuracy_pct != null
@@ -48,8 +46,9 @@ const workflowSteps = computed(() => [
     id: '04',
     subject: 'Layer 3 · Revision',
     title: 'Plan Spaced Recall',
-    description: 'Revisit high-leverage concepts before forgetting curves set in.',
+    description: 'Distribute high-leverage concepts before your exam date.',
     to: '/revision',
+    accent: 'cyan',
     progress: store.revisionPlans.length > 0 ? 100 : 0,
     statusLabel:
       store.revisionPlans.length > 0
@@ -59,11 +58,11 @@ const workflowSteps = computed(() => [
 ])
 
 const quickActions = [
-  { label: 'Upload material', to: '/materials', tag: 'Live API' },
-  { label: 'Explain a concept', to: '/explore', tag: 'ULR' },
-  { label: 'Define a term', to: '/library', tag: 'ULR' },
-  { label: 'Generate a quiz', to: '/practice', tag: 'Preview' },
-  { label: 'Revise a topic', to: '/revision', tag: 'Preview' },
+  { label: 'Upload material', to: '/materials', tag: 'Layer 1', badgeClass: 'badge--teal' },
+  { label: 'Analyze notes', to: '/materials', tag: 'AI', badgeClass: 'badge--violet' },
+  { label: 'Explore concepts', to: '/explore', tag: 'Interactive', badgeClass: 'badge--violet' },
+  { label: 'Generate quiz', to: '/practice', tag: 'Practice', badgeClass: 'badge--accent' },
+  { label: 'Schedule revision', to: '/revision', tag: 'Plan', badgeClass: 'badge--cyan' },
 ]
 
 function formatShortDate(iso: string): string {
@@ -88,17 +87,16 @@ onMounted(() => {
 
 <template>
   <div class="dashboard">
-    <!-- Editorial Hero Banner (reference-inspired layout with BRIDGE Deep Forest + Amber palette) -->
     <section class="hero" aria-label="Learning workspace overview">
       <div class="hero__copy">
-        <p class="hero__greeting">{{ greeting }}</p>
+        <p class="hero__greeting">{{ greeting }} What would you like to understand today?</p>
         <h1 class="hero__title">Your knowledge. Reconstructed for understanding.</h1>
         <p class="hero__subtitle">
-          Transform your study materials into structured concepts, equations, and targeted practice.
+          Upload study materials, inspect structured ULR concepts, explore interactive models, and test mastery.
         </p>
         <div class="hero__actions">
           <RouterLink to="/explore" class="btn btn--accent">
-            <span>Explore Knowledge</span>
+            <span>Explore Concepts</span>
             <span aria-hidden="true">↗</span>
           </RouterLink>
           <RouterLink to="/materials" class="hero__ghost-link">
@@ -108,21 +106,21 @@ onMounted(() => {
       </div>
 
       <div class="hero__cards">
-        <RouterLink to="/library" class="hero-card hero-card--light">
+        <RouterLink to="/library" class="hero-card hero-card--teal">
           <div class="hero-card__meta">
             <span class="hero-card__num">01</span>
             <span class="hero-card__arrow" aria-hidden="true">↗</span>
           </div>
           <h2 class="hero-card__title">Knowledge Library</h2>
-          <p class="hero-card__desc">Structured ULR concepts, definitions &amp; provenance</p>
+          <p class="hero-card__desc">Structured ULR concepts, definitions &amp; equations</p>
           <div class="hero-card__art" aria-hidden="true">
-            <svg viewBox="0 0 180 78" fill="none" class="hero-svg">
-              <rect x="10" y="10" width="160" height="58" rx="8" fill="#F7F7F2" stroke="#202923" stroke-width="1.6" />
-              <circle cx="42" cy="39" r="11" fill="#E3F0ED" stroke="#236B5E" stroke-width="1.6" />
-              <circle cx="92" cy="27" r="9" fill="#F6DFC2" stroke="#202923" stroke-width="1.6" />
-              <circle cx="92" cy="52" r="9" fill="#FFFFFF" stroke="#202923" stroke-width="1.6" />
-              <circle cx="142" cy="39" r="10" fill="#236B5E" stroke="#202923" stroke-width="1.6" />
-              <path d="M53 36l30-8M53 42l30 8M101 29l31 8M101 50l31-8" stroke="#202923" stroke-width="1.4" />
+            <svg viewBox="0 0 180 74" fill="none" class="hero-svg">
+              <rect x="8" y="8" width="164" height="58" rx="8" fill="#F6F7F3" stroke="#143B34" stroke-width="1.5" />
+              <circle cx="42" cy="37" r="10" fill="#E2F1EE" stroke="#1E6B5E" stroke-width="1.6" />
+              <circle cx="92" cy="25" r="8" fill="#F9E6CF" stroke="#143B34" stroke-width="1.6" />
+              <circle cx="92" cy="49" r="8" fill="#FFFFFF" stroke="#143B34" stroke-width="1.6" />
+              <circle cx="140" cy="37" r="10" fill="#1E6B5E" stroke="#143B34" stroke-width="1.6" />
+              <path d="M52 34l32-8M52 40l32 8M100 27l30 8M100 47l30-8" stroke="#143B34" stroke-width="1.4" />
             </svg>
           </div>
         </RouterLink>
@@ -132,41 +130,38 @@ onMounted(() => {
             <span class="hero-card__num">02</span>
             <span class="hero-card__arrow" aria-hidden="true">↗</span>
           </div>
-          <h2 class="hero-card__title">Practice &amp; Revision</h2>
-          <p class="hero-card__desc">Conceptual checks &amp; spaced recall schedules</p>
+          <h2 class="hero-card__title">Practice &amp; Recall</h2>
+          <p class="hero-card__desc">Grounded conceptual checks &amp; spaced revision</p>
           <div class="hero-card__art" aria-hidden="true">
-            <svg viewBox="0 0 180 78" fill="none" class="hero-svg">
-              <rect x="14" y="12" width="104" height="54" rx="7" fill="#FFFFFF" stroke="#202923" stroke-width="1.6" />
-              <path d="M28 28h56M28 39h44M28 50h32" stroke="#202923" stroke-width="1.6" stroke-linecap="round" />
-              <circle cx="144" cy="39" r="20" fill="#FFFFFF" stroke="#202923" stroke-width="1.6" />
-              <path d="M135 39l6 6 12-12" stroke="#236B5E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <svg viewBox="0 0 180 74" fill="none" class="hero-svg">
+              <rect x="12" y="10" width="104" height="54" rx="7" fill="#FFFFFF" stroke="#143B34" stroke-width="1.5" />
+              <path d="M26 26h56M26 37h44M26 48h32" stroke="#143B34" stroke-width="1.6" stroke-linecap="round" />
+              <circle cx="144" cy="37" r="19" fill="#FFFFFF" stroke="#143B34" stroke-width="1.5" />
+              <path d="M135 37l6 6 12-12" stroke="#1E6B5E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
         </RouterLink>
       </div>
     </section>
 
-    <!-- Honest Learning Overview Metrics -->
     <section class="overview-grid" aria-label="Learning overview">
-      <div class="metric card">
-        <span class="metric__label">Learning Activity</span>
+      <div class="metric card card--interactive">
+        <span class="metric__label">Materials</span>
         <strong class="metric__value">
           {{ store.materials.length > 0 ? `${store.materials.length} source${store.materials.length === 1 ? '' : 's'}` : 'No activity yet' }}
         </strong>
-        <span class="metric__hint">Materials processed this session</span>
+        <span class="metric__hint">Persisted in your account</span>
       </div>
 
-      <div class="metric card">
+      <div class="metric card card--interactive">
         <span class="metric__label">Extracted Segments</span>
-        <strong class="metric__value">
-          {{ store.totalSegments }}
-        </strong>
+        <strong class="metric__value">{{ store.totalSegments }}</strong>
         <span class="metric__hint">
-          {{ store.totalSegments > 0 ? 'From uploaded ULR materials' : 'Upload a file to segment content' }}
+          {{ store.totalSegments > 0 ? 'Ready for ULR & notes analysis' : 'Upload a file to segment content' }}
         </span>
       </div>
 
-      <div class="metric card">
+      <div class="metric card card--interactive">
         <span class="metric__label">Practice Accuracy</span>
         <strong class="metric__value">
           {{
@@ -184,30 +179,28 @@ onMounted(() => {
         </span>
       </div>
 
-      <div class="metric card">
-        <span class="metric__label">Revision Progress</span>
+      <div class="metric card card--interactive">
+        <span class="metric__label">Revision Plans</span>
         <strong class="metric__value">
           {{
             store.revisionPlans.length > 0
-              ? `${store.revisionPlans.length} plan${store.revisionPlans.length === 1 ? '' : 's'}`
+              ? `${store.revisionPlans.length} active`
               : '0 scheduled'
           }}
         </strong>
         <span class="metric__hint">
-          {{ store.revisionPlans.length > 0 ? 'Active revision schedules' : 'Spaced recall queue is empty' }}
+          {{ store.revisionPlans.length > 0 ? 'Spaced recall schedules' : 'Create a plan before exams' }}
         </span>
       </div>
     </section>
 
-    <!-- 2-Column Asymmetric Workspace -->
     <div class="workspace-grid">
       <div class="workspace-grid__main">
-        <!-- Continue Learning / Module Pathway -->
         <section class="card pathway">
           <div class="section-head">
             <div>
               <p class="section-eyebrow">Adaptive Learning Pathway</p>
-              <h2 class="section-title">BRIDGE Knowledge Reconstruction</h2>
+              <h2 class="section-title">Continue Learning</h2>
             </div>
             <RouterLink to="/materials" class="btn btn--secondary btn--sm">
               Upload Source
@@ -221,7 +214,7 @@ onMounted(() => {
               :to="step.to"
               class="pathway-row"
             >
-              <div class="pathway-row__badge">{{ step.id }}</div>
+              <div class="pathway-row__badge" :class="`pathway-row__badge--${step.accent}`">{{ step.id }}</div>
               <div class="pathway-row__body">
                 <div class="pathway-row__top">
                   <span class="pathway-row__subject">{{ step.subject }}</span>
@@ -240,12 +233,11 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- Quick Actions -->
         <section class="card quick-actions" aria-label="Quick actions">
           <div class="section-head">
             <div>
               <p class="section-eyebrow">Quick Actions</p>
-              <h2 class="section-title">Start an educational operation</h2>
+              <h2 class="section-title">Jump into a learning mode</h2>
             </div>
           </div>
           <div class="actions-row">
@@ -256,13 +248,12 @@ onMounted(() => {
               class="action-pill"
             >
               <span>{{ action.label }}</span>
-              <span class="badge">{{ action.tag }}</span>
+              <span class="badge" :class="action.badgeClass">{{ action.tag }}</span>
             </RouterLink>
           </div>
         </section>
       </div>
 
-      <!-- Right Column: My Materials & Backend Status -->
       <aside class="workspace-grid__side">
         <section class="card materials-panel">
           <div class="section-head">
@@ -286,7 +277,7 @@ onMounted(() => {
           <ul v-else class="material-list">
             <li v-for="item in store.materials.slice(0, 5)" :key="item.source_id" class="material-item">
               <div class="material-item__top">
-                <span class="badge badge--accent">{{ item.media_type }}</span>
+                <span class="badge badge--teal">{{ item.media_type }}</span>
                 <span class="material-item__date">{{ formatShortDate(item.created_at) }}</span>
               </div>
               <p class="material-item__name">{{ item.original_filename }}</p>
@@ -349,7 +340,6 @@ onMounted(() => {
   gap: var(--space-6);
 }
 
-/* Editorial Hero Banner */
 .hero {
   background: var(--color-forest);
   color: #ffffff;
@@ -359,19 +349,20 @@ onMounted(() => {
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: var(--space-6);
   align-items: center;
+  box-shadow: var(--shadow-md);
 }
 
 .hero__greeting {
   margin: 0 0 var(--space-2);
   font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--color-accent-soft);
+  font-weight: 600;
+  color: #f9e6cf;
 }
 
 .hero__title {
   margin: 0 0 var(--space-3);
   font-size: var(--text-3xl);
-  line-height: 1.15;
+  line-height: 1.14;
   letter-spacing: -0.02em;
   font-weight: 700;
 }
@@ -380,7 +371,7 @@ onMounted(() => {
   margin: 0 0 var(--space-5);
   font-size: var(--text-sm);
   color: #cddbd5;
-  max-width: 46ch;
+  max-width: 48ch;
 }
 
 .hero__actions {
@@ -394,7 +385,7 @@ onMounted(() => {
   color: #ffffff;
   font-size: var(--text-sm);
   font-weight: 600;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
   padding-bottom: 2px;
 }
 
@@ -410,20 +401,23 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  color: var(--color-text);
-  transition: transform var(--duration-fast) var(--ease-standard);
+  color: #19221d;
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .hero-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
 }
 
-.hero-card--light {
+.hero-card--teal {
   background: #ffffff;
 }
 
 .hero-card--amber {
-  background: var(--color-accent-soft);
+  background: #f9e6cf;
 }
 
 .hero-card__meta {
@@ -432,20 +426,20 @@ onMounted(() => {
   align-items: center;
   font-size: var(--text-xs);
   font-weight: 700;
-  color: var(--color-text-muted);
+  color: #526058;
 }
 
 .hero-card__title {
   margin: 0;
   font-size: var(--text-base);
   font-weight: 700;
-  color: var(--color-forest-deep);
+  color: #0e2b26;
 }
 
 .hero-card__desc {
   margin: 0;
   font-size: var(--text-xs);
-  color: var(--color-text-muted);
+  color: #526058;
   line-height: 1.4;
 }
 
@@ -460,7 +454,6 @@ onMounted(() => {
   display: block;
 }
 
-/* Overview Metrics */
 .overview-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -494,7 +487,6 @@ onMounted(() => {
   color: var(--color-text-muted);
 }
 
-/* 2-Column Asymmetric Workspace */
 .workspace-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);
@@ -537,7 +529,6 @@ onMounted(() => {
   font-weight: 600;
 }
 
-/* Pathway List */
 .pathway-list {
   display: flex;
   flex-direction: column;
@@ -546,7 +537,7 @@ onMounted(() => {
 
 .pathway-row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 120px;
+  grid-template-columns: 42px minmax(0, 1fr) 124px;
   gap: var(--space-4);
   align-items: center;
   padding: var(--space-3) var(--space-4);
@@ -556,25 +547,45 @@ onMounted(() => {
   color: var(--color-text);
   transition:
     border-color var(--duration-fast) var(--ease-standard),
-    background-color var(--duration-fast) var(--ease-standard);
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .pathway-row:hover {
   border-color: var(--color-primary);
   background: var(--color-surface);
+  transform: translateX(2px);
 }
 
 .pathway-row__badge {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
   font-size: var(--text-xs);
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.pathway-row__badge--teal {
+  background: var(--color-teal-soft);
+  color: var(--color-teal);
+}
+
+.pathway-row__badge--violet {
+  background: var(--color-violet-soft);
+  color: var(--color-violet);
+}
+
+.pathway-row__badge--amber {
+  background: var(--color-accent-soft);
+  color: var(--color-warning);
+}
+
+.pathway-row__badge--cyan {
+  background: var(--color-cyan-soft);
+  color: var(--color-cyan);
 }
 
 .pathway-row__top {
@@ -626,6 +637,7 @@ onMounted(() => {
   height: 100%;
   background: var(--color-primary);
   border-radius: var(--radius-pill);
+  transition: width 350ms var(--ease-standard);
 }
 
 .progress-text {
@@ -635,7 +647,6 @@ onMounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* Quick Actions */
 .actions-row {
   display: flex;
   flex-wrap: wrap;
@@ -646,21 +657,21 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0.5rem 0.85rem;
+  min-height: 40px;
+  padding: 0.45rem 0.9rem;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
   color: var(--color-text);
   font-size: var(--text-sm);
   font-weight: 500;
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
 .action-pill:hover {
   border-color: var(--color-primary);
-  background: var(--color-primary-soft);
 }
 
-/* Right Side Panels */
 .empty-box {
   padding: var(--space-5);
   border-radius: var(--radius-md);
@@ -774,7 +785,7 @@ onMounted(() => {
   }
 
   .pathway-row {
-    grid-template-columns: 36px minmax(0, 1fr);
+    grid-template-columns: 40px minmax(0, 1fr);
   }
 
   .pathway-row__progress {

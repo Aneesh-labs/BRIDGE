@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import KatexFormula from '@/components/KatexFormula.vue'
 import { generateExplanation, type LearningArtifactPayload } from '@/services/api'
 import { useAppStore } from '@/stores/app'
 
+const router = useRouter()
 const store = useAppStore()
 const topicInput = ref('')
+const activeTab = ref<'all' | 'concepts' | 'definitions' | 'equations'>('all')
 const explaining = ref(false)
 const explainError = ref<string | null>(null)
 const explanationResult = ref<LearningArtifactPayload | null>(null)
@@ -38,6 +41,10 @@ async function runExplain(topic: string): Promise<void> {
   }
 }
 
+function practiseTopic(topic: string): void {
+  void router.push({ path: '/practice', query: { topic } })
+}
+
 onMounted(() => {
   if (store.isAuthenticated) {
     void store.loadULRKnowledge(store.searchQuery)
@@ -58,10 +65,10 @@ watch(
   <div class="library-page">
     <header class="page-head">
       <div>
-        <p class="eyebrow">Layer 2 · Universal Learning Representation</p>
+        <p class="eyebrow">Layer 2 · Teal Knowledge Environment</p>
         <h1>Knowledge Library</h1>
         <p class="lead">
-          Structured concepts, definitions, equations, and AI explanations grounded in your uploaded materials.
+          Structured concepts, definitions, mathematical equations, and source-grounded AI explanations.
         </p>
       </div>
       <RouterLink to="/materials" class="btn btn--primary btn--sm">Upload Material</RouterLink>
@@ -74,7 +81,7 @@ watch(
           id="explain-topic"
           v-model="topicInput"
           type="text"
-          placeholder="Ask BRIDGE to explain a concept from your materials (e.g. Uniform Circular Motion)..."
+          placeholder="Ask BRIDGE to explain a concept from your materials..."
           required
         />
         <button type="submit" class="btn btn--primary btn--sm" :disabled="explaining">
@@ -85,73 +92,101 @@ watch(
 
       <div v-if="explanationResult" class="ai-result">
         <div class="ai-result__head">
-          <span class="badge badge--ok">{{ explanationResult.artifact_type }}</span>
+          <span class="badge badge--teal">{{ explanationResult.artifact_type }}</span>
           <h3>{{ String(explanationResult.content.topic || topicInput) }}</h3>
         </div>
         <p class="ai-summary">{{ String(explanationResult.content.summary || '') }}</p>
         <div
-          v-for="(sec, idx) in (explanationResult.content.sections as Array<{ heading?: string; body?: string }> || [])"
+          v-for="(sec, idx) in (explanationResult.content.sections as Array<{ heading?: string; body?: string } | string> || [])"
           :key="idx"
           class="ai-section"
         >
-          <h4>{{ sec.heading }}</h4>
-          <p>{{ sec.body }}</p>
+          <h4 v-if="typeof sec !== 'string' && sec.heading">{{ sec.heading }}</h4>
+          <p>{{ typeof sec === 'string' ? sec : sec.body }}</p>
         </div>
       </div>
     </section>
 
     <div v-if="hasRealULR && store.ulrKnowledge" class="ulr-sections">
-      <div class="notice card" role="status">
-        <strong>Live ULR Knowledge:</strong>
-        <span>
-          Showing <strong>{{ store.ulrKnowledge.total_concepts }}</strong> concepts,
-          <strong>{{ store.ulrKnowledge.total_definitions }}</strong> definitions, and
-          <strong>{{ store.ulrKnowledge.total_equations }}</strong> equations across
-          <strong>{{ store.ulrKnowledge.source_count }}</strong> uploaded source(s).
+      <div class="toolbar">
+        <div class="tabs" role="tablist" aria-label="Filter knowledge items">
+          <button
+            v-for="tab in (['all', 'concepts', 'definitions', 'equations'] as const)"
+            :key="tab"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab"
+            class="tab-btn"
+            :class="{ 'tab-btn--active': activeTab === tab }"
+            @click="activeTab = tab"
+          >
+            {{ tab.charAt(0).toUpperCase() + tab.slice(1) }}
+          </button>
+        </div>
+        <span class="counts-label">
+          {{ store.ulrKnowledge.total_concepts }} concepts ·
+          {{ store.ulrKnowledge.total_definitions }} definitions ·
+          {{ store.ulrKnowledge.total_equations }} equations
         </span>
       </div>
 
       <div class="concept-grid">
-        <article v-for="c in store.ulrKnowledge.concepts" :key="c.id" class="card concept-card">
-          <div class="concept-card__top">
-            <span class="badge badge--accent">Concept</span>
-            <span class="provenance">{{ c.source_ref?.filename || 'Uploaded material' }}</span>
-          </div>
-          <h2>{{ c.title }}</h2>
-          <p class="definition">{{ c.summary }}</p>
-          <button
-            type="button"
-            class="btn btn--secondary btn--sm explain-btn"
-            :disabled="explaining"
-            @click="runExplain(c.title)"
-          >
-            Explain Concept
-          </button>
-        </article>
+        <template v-if="activeTab === 'all' || activeTab === 'concepts'">
+          <article v-for="c in store.ulrKnowledge.concepts" :key="c.id" class="card card--interactive concept-card">
+            <div class="concept-card__top">
+              <span class="badge badge--teal">Concept</span>
+              <span class="provenance">{{ c.source_ref?.filename || 'Uploaded material' }}</span>
+            </div>
+            <h2>{{ c.title }}</h2>
+            <p class="definition">{{ c.summary }}</p>
+            <div class="card-actions">
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                :disabled="explaining"
+                @click="runExplain(c.title)"
+              >
+                Explain deeper
+              </button>
+              <button
+                type="button"
+                class="btn btn--primary btn--sm"
+                @click="practiseTopic(c.title)"
+              >
+                Practise
+              </button>
+            </div>
+          </article>
+        </template>
 
-        <article v-for="d in store.ulrKnowledge.definitions" :key="d.id" class="card concept-card">
-          <div class="concept-card__top">
-            <span class="badge badge--ok">Definition</span>
-            <span class="provenance">{{ d.source_ref?.filename || 'Uploaded material' }}</span>
-          </div>
-          <h2>{{ d.term }}</h2>
-          <p class="definition">{{ d.statement }}</p>
-        </article>
+        <template v-if="activeTab === 'all' || activeTab === 'definitions'">
+          <article v-for="d in store.ulrKnowledge.definitions" :key="d.id" class="card card--interactive concept-card">
+            <div class="concept-card__top">
+              <span class="badge badge--ok">Definition</span>
+              <span class="provenance">{{ d.source_ref?.filename || 'Uploaded material' }}</span>
+            </div>
+            <h2>{{ d.term }}</h2>
+            <p class="definition">{{ d.statement }}</p>
+          </article>
+        </template>
 
-        <article v-for="eq in store.ulrKnowledge.equations" :key="eq.id" class="card concept-card">
-          <div class="concept-card__top">
-            <span class="badge">Equation</span>
-            <span class="provenance">{{ eq.source_ref?.filename || 'Uploaded material' }}</span>
-          </div>
-          <KatexFormula :expression="eq.expression" display-mode />
-          <p v-if="eq.context" class="definition">{{ eq.context }}</p>
-        </article>
+        <template v-if="activeTab === 'all' || activeTab === 'equations'">
+          <article v-for="eq in store.ulrKnowledge.equations" :key="eq.id" class="card card--interactive concept-card">
+            <div class="concept-card__top">
+              <span class="badge badge--cyan">Equation</span>
+              <span class="provenance">{{ eq.source_ref?.filename || 'Uploaded material' }}</span>
+            </div>
+            <KatexFormula :expression="eq.expression" display-mode />
+            <p v-if="eq.context" class="definition">{{ eq.context }}</p>
+          </article>
+        </template>
       </div>
     </div>
 
     <div v-else class="ulr-sections">
       <div class="notice card" role="note">
         <strong>ULR Schema Preview:</strong>
+        {{ ' ' }}
         <span>
           {{
             store.isAuthenticated
@@ -162,9 +197,9 @@ watch(
       </div>
 
       <div class="concept-grid">
-        <article class="card concept-card">
+        <article class="card card--interactive concept-card">
           <div class="concept-card__top">
-            <span class="badge badge--accent">Information Theory</span>
+            <span class="badge badge--teal">Information Theory</span>
             <span class="provenance">Illustrative Sample</span>
           </div>
           <h2>Shannon Entropy</h2>
@@ -174,9 +209,9 @@ watch(
           <KatexFormula expression="H(X) = -\sum_{i=1}^{n} P(x_i)\log_2 P(x_i)" display-mode />
         </article>
 
-        <article class="card concept-card">
+        <article class="card card--interactive concept-card">
           <div class="concept-card__top">
-            <span class="badge badge--accent">Classical Mechanics</span>
+            <span class="badge badge--teal">Classical Mechanics</span>
             <span class="provenance">Illustrative Sample</span>
           </div>
           <h2>Newton's Second Law</h2>
@@ -209,7 +244,7 @@ watch(
   margin: 0 0 0.25rem;
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--color-primary);
+  color: var(--color-teal);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -234,9 +269,11 @@ watch(
 .explain-form input {
   flex: 1;
   min-width: 240px;
-  padding: 0.55rem 0.9rem;
+  min-height: 40px;
+  padding: 0.5rem 0.9rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
   font-size: var(--text-sm);
 }
 
@@ -285,11 +322,49 @@ watch(
   gap: var(--space-5);
 }
 
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.tabs {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: 0.25rem;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-pill);
+}
+
+.tab-btn {
+  min-height: 36px;
+  padding: 0.35rem 0.9rem;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.tab-btn--active {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.counts-label {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
 .notice {
-  background: var(--color-primary-soft);
-  border-color: #c2ded8;
+  background: var(--color-teal-soft);
+  border-color: var(--color-teal);
   font-size: var(--text-sm);
-  color: var(--color-forest-deep);
 }
 
 .concept-grid {
@@ -327,8 +402,10 @@ watch(
   color: var(--color-text-muted);
 }
 
-.explain-btn {
+.card-actions {
   margin-top: var(--space-4);
-  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 </style>

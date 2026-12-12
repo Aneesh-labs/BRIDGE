@@ -47,7 +47,7 @@ describe('Stage 5.2 Frontend Experience', () => {
     })
     expect(wrapper.text()).toContain('Your knowledge. Reconstructed for understanding.')
     expect(wrapper.text()).toContain('Knowledge Library')
-    expect(wrapper.text()).toContain('Practice & Revision')
+    expect(wrapper.text()).toContain('Practice & Recall')
     expect(wrapper.text()).toContain('No activity yet')
   })
 })

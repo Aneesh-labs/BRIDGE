@@ -39,6 +39,9 @@ export interface ToastItem {
 }
 
 const TOKEN_STORAGE_KEY = 'bridge_access_token'
+const THEME_STORAGE_KEY = 'bridge_theme'
+
+export type ThemeMode = 'light' | 'dark'
 
 export const useAppStore = defineStore('app', () => {
   const health = ref<HealthStatus | null>(null)
@@ -70,7 +73,26 @@ export const useAppStore = defineStore('app', () => {
 
   const searchQuery = ref('')
   const toasts = ref<ToastItem[]>([])
+  const theme = ref<ThemeMode>(
+    typeof localStorage !== 'undefined' && localStorage.getItem(THEME_STORAGE_KEY) === 'dark'
+      ? 'dark'
+      : 'light',
+  )
   let nextToastId = 1
+
+  function applyTheme(): void {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = theme.value
+    }
+  }
+
+  function toggleTheme(): void {
+    theme.value = theme.value === 'light' ? 'dark' : 'light'
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(THEME_STORAGE_KEY, theme.value)
+    }
+    applyTheme()
+  }
 
   const isAuthenticated = computed(() => Boolean(token.value))
   const totalSegments = computed(() =>
@@ -385,6 +407,9 @@ export const useAppStore = defineStore('app', () => {
     aiStatus,
     totalSegments,
     searchQuery,
+    theme,
+    applyTheme,
+    toggleTheme,
     toasts,
     pushToast,
     dismissToast,

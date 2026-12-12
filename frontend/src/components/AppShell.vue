@@ -14,13 +14,15 @@ const helpOpen = ref(false)
 const notificationsOpen = ref(false)
 
 const mainNav = [
-  { to: '/', label: 'Home', icon: 'home' },
-  { to: '/materials', label: 'My Materials', icon: 'upload' },
-  { to: '/library', label: 'Knowledge Library', icon: 'book' },
-  { to: '/explore', label: 'Explore Concepts', icon: 'compass' },
-  { to: '/practice', label: 'Practice', icon: 'check' },
-  { to: '/revision', label: 'Revision', icon: 'clock' },
+  { to: '/', label: 'Home', icon: 'home', accent: 'primary' },
+  { to: '/materials', label: 'My Materials', icon: 'upload', accent: 'primary' },
+  { to: '/library', label: 'Knowledge Library', icon: 'book', accent: 'teal' },
+  { to: '/explore', label: 'Explore Concepts', icon: 'compass', accent: 'violet' },
+  { to: '/practice', label: 'Practice', icon: 'check', accent: 'amber' },
+  { to: '/revision', label: 'Revision', icon: 'clock', accent: 'cyan' },
 ]
+
+const mobileBottomNav = mainNav.slice(0, 5)
 
 const todayFormatted = computed(() =>
   new Intl.DateTimeFormat('en-US', {
@@ -41,9 +43,10 @@ const userInitials = computed(() => {
 })
 
 onMounted(() => {
+  store.applyTheme()
   void store.checkBackendHealth()
   if (store.token && !store.user) {
-    void store.loadUser()
+    void store.initSession()
   }
 })
 
@@ -53,7 +56,7 @@ function closeMobileMenu(): void {
 
 function handleSearchSubmit(): void {
   if (route.path !== '/library' && route.path !== '/explore') {
-    void router.push('/explore')
+    void router.push('/library')
   }
 }
 </script>
@@ -115,7 +118,10 @@ function handleSearchSubmit(): void {
           :key="item.to"
           :to="item.to"
           class="nav__link"
-          :class="{ 'nav__link--active': route.path === item.to }"
+          :class="[
+            { 'nav__link--active': route.path === item.to },
+            `nav__link--${item.accent}`,
+          ]"
           :title="sidebarCollapsed ? item.label : undefined"
           @click="closeMobileMenu"
         >
@@ -188,7 +194,7 @@ function handleSearchSubmit(): void {
           type="button"
           class="nav__link nav__button"
           :title="sidebarCollapsed ? 'Help' : undefined"
-          @click="helpOpen = true"
+          @click="helpOpen = true; closeMobileMenu()"
         >
           <span class="nav__icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -201,13 +207,12 @@ function handleSearchSubmit(): void {
         </button>
       </nav>
 
-      <!-- Reference-inspired bottom callout card -->
       <div v-if="!sidebarCollapsed" class="sidebar-callout">
         <div class="sidebar-callout__art" aria-hidden="true">
           <svg width="68" height="44" viewBox="0 0 88 56" fill="none">
-            <rect x="10" y="18" width="44" height="30" rx="5" fill="#ffffff" stroke="#173F38" stroke-width="2" />
-            <path d="M18 27h24M18 33h18M18 39h12" stroke="#236B5E" stroke-width="2" stroke-linecap="round" />
-            <circle cx="64" cy="22" r="13" fill="#236B5E" stroke="#173F38" stroke-width="2" />
+            <rect x="10" y="18" width="44" height="30" rx="5" fill="#ffffff" stroke="#143B34" stroke-width="2" />
+            <path d="M18 27h24M18 33h18M18 39h12" stroke="#1E6B5E" stroke-width="2" stroke-linecap="round" />
+            <circle cx="64" cy="22" r="13" fill="#1E6B5E" stroke="#143B34" stroke-width="2" />
             <path d="M64 16v12M58 22l6-6 6 6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </div>
@@ -245,7 +250,7 @@ function handleSearchSubmit(): void {
               id="workspace-search"
               v-model="store.searchQuery"
               type="search"
-              placeholder="Search concepts, materials, or sessions..."
+              placeholder="Search concepts, materials, or equations..."
               class="search-box__input"
             />
           </form>
@@ -260,14 +265,30 @@ function handleSearchSubmit(): void {
             :title="store.health ? `Connected to ${store.health.app_name}` : store.healthError || 'Checking backend'"
           >
             <span class="status-pill__dot" />
-            <span>{{ store.health ? 'API Online' : store.loadingHealth ? 'Checking' : 'Offline' }}</span>
+            <span class="status-pill__text">{{ store.health ? 'API Online' : store.loadingHealth ? 'Checking' : 'Offline' }}</span>
           </span>
 
-          <div class="notif-wrap">
+          <button
+            type="button"
+            class="icon-btn"
+            :aria-label="store.theme === 'light' ? 'Switch to dark learning theme' : 'Switch to light learning theme'"
+            :title="store.theme === 'light' ? 'Dark theme' : 'Light theme'"
+            @click="store.toggleTheme()"
+          >
+            <svg v-if="store.theme === 'light'" width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <div v-if="store.isAuthenticated" class="notif-wrap">
             <button
               type="button"
               class="icon-btn"
-              aria-label="Workspace notifications"
+              aria-label="Workspace activity"
               :aria-expanded="notificationsOpen"
               @click="notificationsOpen = !notificationsOpen"
             >
@@ -282,15 +303,14 @@ function handleSearchSubmit(): void {
               </svg>
             </button>
 
-            <div v-if="notificationsOpen" class="popover" role="dialog" aria-label="Recent notifications">
-              <p class="popover__title">Workspace Activity</p>
+            <div v-if="notificationsOpen" class="popover" role="dialog" aria-label="Recent material activity">
+              <p class="popover__title">Recent Material Activity</p>
               <p v-if="store.materials.length === 0" class="popover__empty">
-                No uploaded materials in this session yet.
+                No uploaded materials yet.
               </p>
               <ul v-else class="popover__list">
                 <li v-for="m in store.materials.slice(0, 3)" :key="m.source_id">
                   <strong>{{ m.original_filename }}</strong> — {{ m.processing_status }}
-                  <span v-if="m.segment_count !== undefined">({{ m.segment_count }} segments)</span>
                 </li>
               </ul>
             </div>
@@ -313,6 +333,19 @@ function handleSearchSubmit(): void {
       </main>
     </div>
 
+    <!-- Purpose-designed Mobile Bottom Navigation -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">
+      <RouterLink
+        v-for="item in mobileBottomNav"
+        :key="item.to"
+        :to="item.to"
+        class="mobile-tab"
+        :class="{ 'mobile-tab--active': route.path === item.to }"
+      >
+        <span class="mobile-tab__label">{{ item.label.replace('My ', '').replace('Knowledge ', '').replace(' Concepts', '') }}</span>
+      </RouterLink>
+    </nav>
+
     <div
       v-if="helpOpen"
       class="modal-backdrop"
@@ -330,7 +363,7 @@ function handleSearchSubmit(): void {
         <ol class="modal__steps">
           <li><strong>Original Material Layer:</strong> Upload PDF, DOCX, TXT, Markdown, or image notes safely.</li>
           <li><strong>Universal Learning Representation (ULR):</strong> Materials are segmented into concepts, definitions, and equations with source provenance.</li>
-          <li><strong>Learning Experience Layer:</strong> Explore concepts, test mastery through practice, and schedule spaced revision.</li>
+          <li><strong>Learning Experience Layer:</strong> Explore concepts, run section &amp; notes analysis, practise quizzes, and schedule spaced revision.</li>
         </ol>
       </div>
     </div>
@@ -345,6 +378,7 @@ function handleSearchSubmit(): void {
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
   background: var(--color-bg);
+  transition: grid-template-columns var(--duration-normal) var(--ease-standard);
 }
 
 .workspace--collapsed {
@@ -383,11 +417,11 @@ function handleSearchSubmit(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-sm);
   background: var(--color-accent);
-  color: var(--color-forest-deep);
+  color: #102521;
   flex-shrink: 0;
 }
 
@@ -409,12 +443,12 @@ function handleSearchSubmit(): void {
 }
 
 .collapse-btn {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
   color: #d6e2dd;
   border-radius: var(--radius-sm);
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -433,14 +467,16 @@ function handleSearchSubmit(): void {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0.6rem 0.85rem;
+  min-height: 44px;
+  padding: 0.5rem 0.85rem;
   border-radius: var(--radius-pill);
   color: #c5d4cd;
   font-size: var(--text-sm);
   font-weight: 500;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .nav__button {
@@ -462,6 +498,22 @@ function handleSearchSubmit(): void {
   font-weight: 600;
 }
 
+.nav__link--active.nav__link--teal {
+  box-shadow: inset 3px 0 0 var(--color-teal);
+}
+
+.nav__link--active.nav__link--violet {
+  box-shadow: inset 3px 0 0 #9d8df1;
+}
+
+.nav__link--active.nav__link--amber {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.nav__link--active.nav__link--cyan {
+  box-shadow: inset 3px 0 0 #4cc3f0;
+}
+
 .nav__icon {
   display: inline-flex;
   align-items: center;
@@ -472,12 +524,12 @@ function handleSearchSubmit(): void {
 .nav__divider {
   height: 1px;
   background: rgba(255, 255, 255, 0.12);
-  margin: var(--space-3) 0;
+  margin: var(--space-2) 0;
 }
 
 .sidebar-callout {
-  background: var(--color-accent-soft);
-  color: var(--color-forest-deep);
+  background: #f9e6cf;
+  color: #102521;
   border-radius: var(--radius-lg);
   padding: var(--space-4);
   display: flex;
@@ -508,16 +560,13 @@ function handleSearchSubmit(): void {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--color-forest-deep);
+  min-height: 36px;
+  background: #0e2b26;
   color: #ffffff;
   border-radius: var(--radius-pill);
-  padding: 0.48rem 0.85rem;
+  padding: 0.45rem 0.85rem;
   font-size: var(--text-xs);
   font-weight: 600;
-}
-
-.sidebar-callout__cta:hover {
-  background: var(--color-primary);
 }
 
 .main-column {
@@ -531,7 +580,7 @@ function handleSearchSubmit(): void {
   top: 0;
   z-index: 25;
   height: var(--topbar-height);
-  background: rgba(247, 247, 242, 0.92);
+  background: var(--color-bg);
   border-bottom: 1px solid var(--color-border);
   padding: 0 var(--space-8);
   display: flex;
@@ -550,11 +599,14 @@ function handleSearchSubmit(): void {
 
 .mobile-toggle {
   display: none;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-text);
   border-radius: var(--radius-sm);
-  padding: 0.4rem;
   cursor: pointer;
 }
 
@@ -566,7 +618,7 @@ function handleSearchSubmit(): void {
 
 .search-box__icon {
   position: absolute;
-  left: 0.85rem;
+  left: 0.9rem;
   top: 50%;
   transform: translateY(-50%);
   color: var(--color-text-subtle);
@@ -575,7 +627,8 @@ function handleSearchSubmit(): void {
 
 .search-box__input {
   width: 100%;
-  padding: 0.52rem 0.9rem 0.52rem 2.4rem;
+  min-height: 40px;
+  padding: 0.45rem 0.9rem 0.45rem 2.4rem;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -586,7 +639,7 @@ function handleSearchSubmit(): void {
 .topbar__right {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex-shrink: 0;
 }
 
@@ -594,7 +647,7 @@ function handleSearchSubmit(): void {
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-text-muted);
-  padding: 0.3rem 0.7rem;
+  padding: 0.35rem 0.7rem;
   border-radius: var(--radius-pill);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -606,7 +659,7 @@ function handleSearchSubmit(): void {
   gap: 0.4rem;
   font-size: var(--text-xs);
   font-weight: 600;
-  padding: 0.3rem 0.7rem;
+  padding: 0.35rem 0.7rem;
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
@@ -634,8 +687,8 @@ function handleSearchSubmit(): void {
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -691,8 +744,8 @@ function handleSearchSubmit(): void {
 }
 
 .profile-chip__avatar {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: var(--color-primary);
   color: #ffffff;
@@ -725,8 +778,12 @@ function handleSearchSubmit(): void {
 
 .content {
   padding: var(--space-6) var(--space-8) var(--space-10);
-  max-width: 1320px;
+  max-width: 1360px;
   width: 100%;
+}
+
+.mobile-bottom-nav {
+  display: none;
 }
 
 .backdrop {
@@ -736,7 +793,7 @@ function handleSearchSubmit(): void {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(17, 47, 42, 0.45);
+  background: rgba(14, 43, 38, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -806,7 +863,7 @@ function handleSearchSubmit(): void {
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(17, 47, 42, 0.4);
+    background: rgba(14, 43, 38, 0.48);
     z-index: 35;
   }
 
@@ -818,12 +875,6 @@ function handleSearchSubmit(): void {
     padding: var(--space-2) var(--space-4);
     height: auto;
     min-height: var(--topbar-height);
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .topbar__left {
-    flex: 1 1 auto;
   }
 
   .date-pill {
@@ -831,21 +882,55 @@ function handleSearchSubmit(): void {
   }
 
   .content {
-    padding: var(--space-5) var(--space-4) var(--space-8);
+    padding: var(--space-4) var(--space-4) calc(var(--mobile-nav-height) + var(--space-8));
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-border);
+    padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
+    min-height: var(--mobile-nav-height);
+  }
+
+  .mobile-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    border-radius: var(--radius-sm);
+  }
+
+  .mobile-tab--active {
+    color: var(--color-primary);
+    background: var(--color-primary-soft);
   }
 }
 
 @media (max-width: 640px) {
-  .topbar__left {
-    flex: 0 0 auto;
-  }
-
   .search-box {
     display: none;
   }
 
+  .status-pill__text {
+    display: none;
+  }
+
   .status-pill {
-    padding: 0.3rem 0.55rem;
+    padding: 0.4rem;
+  }
+
+  .profile-chip__name {
+    display: none;
   }
 }
 </style>
