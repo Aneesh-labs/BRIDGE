@@ -88,7 +88,12 @@ async function handleAnalyzeNotes(item: MaterialItem): Promise<void> {
   notesError.value = null
   try {
     notesResult.value = await analyzeMaterialNotes(store.token, item.source_id)
-    store.pushToast(`Notes analysis ready for "${item.original_filename}".`, 'success')
+    await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
+    const qCount = Number(notesResult.value.content.question_count ?? 0)
+    store.pushToast(
+      `Analysed "${item.original_filename}": ${qCount} questions uploaded to Practice.`,
+      'success',
+    )
   } catch (err) {
     notesError.value = err instanceof Error ? err.message : 'Notes analysis failed'
     store.pushToast(notesError.value, 'error')
@@ -240,15 +245,9 @@ onMounted(() => {
               <td>
                 <span
                   class="badge"
-                  :class="
-                    item.processing_status === 'completed' || item.processing_status === 'processed'
-                      ? 'badge--ok'
-                      : item.processing_status === 'failed'
-                        ? 'badge--err'
-                        : 'badge--warn'
-                  "
+                  :class="item.analyzed ? 'badge--ok' : 'badge--warn'"
                 >
-                  {{ item.processing_status }}
+                  {{ item.analyzed ? `Analyzed · ${item.question_bank_count || 50} MCQs` : 'Not Analyzed' }}
                 </span>
               </td>
               <td class="cell-actions">
@@ -293,26 +292,37 @@ onMounted(() => {
       <div class="modal modal--wide card">
         <div class="modal__head">
           <div>
-            <span class="badge badge--violet">AI Notes Intelligence</span>
-            <h2 id="notes-modal-title">{{ String(notesResult.content.title || 'Notes Analysis') }}</h2>
+            <span class="badge badge--violet">AI Notes Analysis Complete</span>
+            <h2 id="notes-modal-title">
+              {{ String(((notesResult.content.summary as Record<string, unknown> | undefined)?.title) || notesResult.content.filename || 'Material Summary') }}
+            </h2>
           </div>
           <button type="button" class="btn btn--secondary btn--sm" @click="notesResult = null">Close</button>
         </div>
 
-        <p class="notes-idea"><strong>Central Idea:</strong> {{ String(notesResult.content.central_idea || '') }}</p>
-
-        <div v-if="(notesResult.content.equations as string[] | undefined)?.length" class="notes-block">
-          <h3>Key Equations</h3>
-          <div v-for="(eq, idx) in (notesResult.content.equations as Array<string | { expression?: string }>)" :key="idx">
-            <KatexFormula :expression="typeof eq === 'string' ? eq : (eq.expression || '')" display-mode />
-          </div>
+        <div class="analysis-stats">
+          <span class="badge badge--ok">{{ Number(notesResult.content.question_count || 0) }} MCQs uploaded to Practice</span>
+          <span class="badge badge--teal">{{ ((notesResult.content.knowledge as Record<string, unknown> | undefined)?.formulas as unknown[] | undefined)?.length || 0 }} Formulas</span>
+          <span class="badge badge--violet">{{ ((notesResult.content.knowledge as Record<string, unknown> | undefined)?.concepts as unknown[] | undefined)?.length || 0 }} Concepts</span>
         </div>
 
-        <div v-if="(notesResult.content.exam_points as string[] | undefined)?.length" class="notes-block">
-          <h3>Exam-Relevant Points</h3>
+        <p class="notes-idea">
+          <strong>Central Idea:</strong>
+          {{ String(((notesResult.content.summary as Record<string, unknown> | undefined)?.central_idea) || notesResult.content.central_idea || '') }}
+        </p>
+
+        <div v-if="(((notesResult.content.summary as Record<string, unknown> | undefined)?.key_takeaways) as string[] | undefined)?.length" class="notes-block">
+          <h3>Key Takeaways</h3>
           <ul>
-            <li v-for="(pt, idx) in (notesResult.content.exam_points as string[])" :key="idx">{{ pt }}</li>
+            <li v-for="(pt, idx) in (((notesResult.content.summary as Record<string, unknown>).key_takeaways) as string[])" :key="idx">{{ pt }}</li>
           </ul>
+        </div>
+
+        <div v-if="(((notesResult.content.knowledge as Record<string, unknown> | undefined)?.formulas) as Array<{ name?: string; latex?: string }> | undefined)?.length" class="notes-block">
+          <h3>Extracted Formulas</h3>
+          <div v-for="(eq, idx) in (((notesResult.content.knowledge as Record<string, unknown>).formulas) as Array<{ name?: string; latex?: string }>)" :key="idx">
+            <KatexFormula :expression="eq.latex || ''" display-mode />
+          </div>
         </div>
       </div>
     </div>

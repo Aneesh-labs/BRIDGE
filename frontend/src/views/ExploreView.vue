@@ -43,12 +43,12 @@ const fallbackNodes: ConceptNode[] = [
 
 const nodes = computed<ConceptNode[]>(() => {
   if (store.ulrKnowledge && store.ulrKnowledge.concepts.length > 0) {
-    return store.ulrKnowledge.concepts.slice(0, 12).map((c) => ({
+    return store.ulrKnowledge.concepts.slice(0, 20).map((c) => ({
       id: c.id,
       title: c.title,
-      role: c.source_ref?.filename || 'ULR Concept',
-      summary: c.summary || 'Extracted from your uploaded study material.',
-      related: [],
+      role: c.source_ref?.filename || 'Analyzed Concept',
+      summary: c.summary || 'Extracted from your analyzed study material.',
+      related: [...(c.prerequisites || []), ...(c.related_to || [])],
     }))
   }
   return fallbackNodes

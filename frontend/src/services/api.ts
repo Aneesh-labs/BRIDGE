@@ -57,6 +57,10 @@ export interface MaterialStatusResponse {
   processing_status: string
   created_at: string
   ulr_summary?: ULRSummary | null
+  analyzed?: boolean
+  question_bank_count?: number
+  formula_count?: number
+  concept_count?: number
 }
 
 export interface ULRKnowledgeOverview {
@@ -66,9 +70,32 @@ export interface ULRKnowledgeOverview {
   total_equations: number
   total_examples: number
   total_questions: number
-  concepts: Array<{ id: string; title: string; summary: string; source_ref?: { filename?: string; page_number?: number } }>
+  concepts: Array<{
+    id: string
+    title: string
+    summary: string
+    prerequisites?: string[]
+    related_to?: string[]
+    source_ref?: { filename?: string; page_number?: number }
+  }>
   definitions: Array<{ id: string; term: string; statement: string; source_ref?: { filename?: string } }>
-  equations: Array<{ id: string; expression: string; context: string; source_ref?: { filename?: string } }>
+  equations: Array<{
+    id: string
+    name?: string
+    expression: string
+    variables?: string[]
+    context: string
+    source_ref?: { filename?: string }
+  }>
+  summaries?: Array<{
+    source_id: string
+    filename: string
+    title: string
+    central_idea: string
+    chapter_overview: string
+    key_takeaways: string[]
+    exam_highlights: string[]
+  }>
   explanations: Array<{ id: string; topic: string; body: string }>
   examples: Array<{ id: string; title: string; body: string }>
   relationships: Array<{ id: string; relationship_type: string; source_object_id: string; target_object_id: string }>
@@ -426,4 +453,16 @@ export async function fetchMaterialULR(
   sourceId: string,
 ): Promise<{ source_id: string; original_filename: string; processing_status: string; summary: ULRSummary; ulr: Record<string, unknown> }> {
   return requestJson(`/materials/${encodeURIComponent(sourceId)}/ulr`, { token })
+}
+
+export async function startPracticeSession(
+  token: string,
+  payload: { source_ids: string[]; count: number },
+): Promise<LearningArtifactPayload> {
+  return requestJson<LearningArtifactPayload>('/learn/practice/session', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
 }

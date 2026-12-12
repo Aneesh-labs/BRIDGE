@@ -1,5 +1,11 @@
 # CHANGELOG.md
 
+## [Stage 5.5 - 3-Role Analyse Notes, Zero-Error KaTeX & Multi-PDF Practice] - 2026-12-12
+### Added
+- **Backend 3-Role Analyse Notes (`0915913`):** Added `CURATE_QUIZ_BATCH`, `CURATE_SUMMARY`, and `CURATE_KNOWLEDGE` prompt templates (`backend/app/ai/prompts/templates.py`), `max_output_tokens=8192` default (`backend/app/ai/gemini_provider.py`), and `analyze_material_full()` (`backend/app/services/document_analysis_service.py`) running Summary, Knowledge/Formulas, and two parallel 25-MCQ batches concurrently via `asyncio.gather` and persisting `MaterialSummary`, `MaterialKnowledge`, and `MaterialQuizBank` (50 MCQs) in PostgreSQL.
+- **Multi-PDF Practice & Curated Library API (`0915913`):** Added `POST /api/v1/learn/practice/session` (`create_practice_session()` drawing 10/20/30/50 questions from 1–3 analyzed PDFs), updated `GET /api/v1/ulr/concepts` to serve Gemini-curated formulas/definitions/concepts, and added `analyzed`, `question_bank_count`, `formula_count`, and `concept_count` to `MaterialStatusResponse`.
+- **Frontend Zero-Error Math & Multi-PDF Practice:** Added `sanitizeLatex()` in `KatexFormula.vue` (`throwOnError: false`), created `RichMathText.vue` for mixed prose + inline/display LaTeX, updated `MaterialsView.vue` (status badges + Analyse Notes refresh), `LibraryView.vue` (All/Formulas/Definitions/Summaries tabs), `ExploreView.vue` (curated concepts + prerequisites + interactive Kinematics plotter), `PracticeView.vue` (1–3 analyzed PDF selector + 10/20/30/50 count), and `AppShell.vue` (`Recent Sections` label for `/revision`).
+
 ## [Stage 5.3 - Immersive Learning Experience] - 2026-12-12
 ### Added
 - Dual-theme Light & Dark learning design system (`frontend/src/styles/tokens.css`, `global.css`) with activity-specific accents (teal Library, violet Exploration, amber Practice, cyan Revision) and `prefers-reduced-motion` support.

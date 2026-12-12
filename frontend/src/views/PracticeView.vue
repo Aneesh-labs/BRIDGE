@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import KatexFormula from '@/components/KatexFormula.vue'
-import { generateQuiz, submitQuizAnswers, type QuizSubmitResponse } from '@/services/api'
+import RichMathText from '@/components/RichMathText.vue'
+import {
+  generateQuiz,
+  startPracticeSession,
+  submitQuizAnswers,
+  type QuizSubmitResponse,
+} from '@/services/api'
 import { useAppStore } from '@/stores/app'
 
 interface GeneratedQuestion {
@@ -10,17 +16,17 @@ interface GeneratedQuestion {
   question_type: string
   prompt: string
   options: string[]
+  concept?: string
+  source_reference?: string
 }
 
 const route = useRoute()
 const store = useAppStore()
-const topic = ref(typeof route.query.topic === 'string' ? route.query.topic : '')
 
-onMounted(() => {
-  if (!topic.value && typeof route.query.topic === 'string') {
-    topic.value = route.query.topic
-  }
-})
+const selectedSourceIds = ref<string[]>([])
+const bankCount = ref(20)
+
+const topic = ref(typeof route.query.topic === 'string' ? route.query.topic : '')
 const questionCount = ref(3)
 const difficulty = ref<'easy' | 'medium' | 'hard'>('medium')
 const generating = ref(false)
@@ -36,6 +42,42 @@ const evaluation = ref<QuizSubmitResponse | null>(null)
 const selectedSample = ref<number | null>(null)
 const sampleSubmitted = ref(false)
 
+const analyzedMaterials = computed(() =>
+  store.materials.filter((m) => m.analyzed && (m.question_bank_count ?? 0) > 0),
+)
+
+function toggleMaterial(sourceId: string): void {
+  if (selectedSourceIds.value.includes(sourceId)) {
+    selectedSourceIds.value = selectedSourceIds.value.filter((id) => id !== sourceId)
+  } else if (selectedSourceIds.value.length < 3) {
+    selectedSourceIds.value = [...selectedSourceIds.value, sourceId]
+  } else {
+    store.pushToast('Select up to 3 PDFs for a practice session.', 'info')
+  }
+}
+
+async function handleStartBankPractice(): Promise<void> {
+  if (!store.token || selectedSourceIds.value.length === 0) return
+  generating.value = true
+  quizError.value = null
+  evaluation.value = null
+  answers.value = {}
+  try {
+    const res = await startPracticeSession(store.token, {
+      source_ids: selectedSourceIds.value,
+      count: bankCount.value,
+    })
+    quizArtifactId.value = res.artifact_id
+    quizTitle.value = String(res.content.source_label || 'Multi-PDF Practice')
+    questions.value = (res.content.questions as GeneratedQuestion[]) || []
+    store.pushToast(`Loaded ${questions.value.length} curated questions.`, 'success')
+  } catch (err) {
+    quizError.value = err instanceof Error ? err.message : 'Unable to start practice session'
+  } finally {
+    generating.value = false
+  }
+}
+
 async function handleGenerateQuiz(): Promise<void> {
   if (!store.token || !topic.value.trim()) return
   generating.value = true
@@ -49,7 +91,7 @@ async function handleGenerateQuiz(): Promise<void> {
       difficulty: difficulty.value,
     })
     quizArtifactId.value = res.artifact_id
-    quizTitle.value = String(res.content.title || topic.value)
+    quizTitle.value = String(res.content.source_label || topic.value)
     questions.value = (res.content.questions as GeneratedQuestion[]) || []
     store.pushToast(`Generated ${questions.value.length} quiz questions.`, 'success')
   } catch (err) {
@@ -73,52 +115,115 @@ async function handleSubmitQuiz(): Promise<void> {
     submitting.value = false
   }
 }
+
+onMounted(() => {
+  if (store.isAuthenticated && store.materials.length === 0) {
+    void store.loadMaterials()
+  }
+})
 </script>
 
 <template>
   <div class="practice-page">
     <header class="page-head">
-      <p class="eyebrow">Layer 3 · Conceptual Practice</p>
+      <p class="eyebrow">Layer 3 · Amber Practice Studio</p>
       <h1>Practice</h1>
       <p class="lead">
-        Generate targeted quizzes grounded in your uploaded materials and receive deterministic grading feedback.
+        Select 1–3 analyzed PDFs to launch an instant quiz from their curated 50-question banks.
       </p>
     </header>
 
-    <section v-if="store.isAuthenticated" class="card">
-      <h2>Generate a Quiz from Your Materials</h2>
-      <form class="quiz-gen-form" @submit.prevent="handleGenerateQuiz">
-        <input
-          v-model="topic"
-          type="text"
-          required
-          placeholder="Topic (e.g. Newton's Laws of Motion)"
-        />
-        <select v-model="difficulty" aria-label="Difficulty">
-          <option value="easy">Easy</option>
-          <option value="medium">Medium</option>
-          <option value="hard">Hard</option>
-        </select>
-        <select v-model.number="questionCount" aria-label="Question count">
-          <option :value="2">2 questions</option>
-          <option :value="3">3 questions</option>
-          <option :value="5">5 questions</option>
-        </select>
-        <button type="submit" class="btn btn--primary btn--sm" :disabled="generating">
-          {{ generating ? 'Generating...' : 'Generate Quiz' }}
-        </button>
-      </form>
+    <section v-if="store.isAuthenticated" class="card bank-card">
+      <div class="bank-head">
+        <div>
+          <h2>Practice from Analyzed PDFs (Select 1–3)</h2>
+          <p class="bank-sub">Questions are pre-curated when you click "Analyse Notes" in My Materials.</p>
+        </div>
+        <RouterLink to="/materials" class="btn btn--secondary btn--sm">Manage Materials</RouterLink>
+      </div>
+
+      <div v-if="analyzedMaterials.length === 0" class="empty-bank">
+        No analyzed materials with question banks yet. Go to <strong>My Materials</strong> and click <strong>Analyse Notes</strong> on a PDF.
+      </div>
+
+      <div v-else class="bank-picker">
+        <div class="material-chips">
+          <button
+            v-for="m in analyzedMaterials"
+            :key="m.source_id"
+            type="button"
+            class="mat-chip"
+            :class="{ 'mat-chip--selected': selectedSourceIds.includes(m.source_id) }"
+            @click="toggleMaterial(m.source_id)"
+          >
+            <span>{{ m.original_filename }}</span>
+            <span class="badge badge--ok">{{ m.question_bank_count }} MCQs</span>
+          </button>
+        </div>
+
+        <div class="bank-controls">
+          <label class="count-label">
+            <span>Session length:</span>
+            <select v-model.number="bankCount" aria-label="Session length">
+              <option :value="10">10 questions</option>
+              <option :value="20">20 questions</option>
+              <option :value="30">30 questions</option>
+              <option :value="50">50 questions</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="btn btn--primary"
+            :disabled="generating || selectedSourceIds.length === 0"
+            @click="handleStartBankPractice"
+          >
+            {{ generating ? 'Loading Quiz...' : `Start Practice (${selectedSourceIds.length} PDF${selectedSourceIds.length === 1 ? '' : 's'})` }}
+          </button>
+        </div>
+      </div>
+
+      <details class="custom-details">
+        <summary>Or generate a custom topic quiz</summary>
+        <form class="quiz-gen-form" @submit.prevent="handleGenerateQuiz">
+          <input
+            v-model="topic"
+            type="text"
+            required
+            placeholder="Topic (e.g. Concentration of Solutions)"
+          />
+          <select v-model="difficulty" aria-label="Difficulty">
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+          <select v-model.number="questionCount" aria-label="Question count">
+            <option :value="3">3 questions</option>
+            <option :value="5">5 questions</option>
+            <option :value="10">10 questions</option>
+          </select>
+          <button type="submit" class="btn btn--secondary btn--sm" :disabled="generating">
+            Generate
+          </button>
+        </form>
+      </details>
+
       <p v-if="quizError" class="err-msg" role="alert">{{ quizError }}</p>
     </section>
 
     <section v-if="questions.length > 0" class="card quiz-card">
       <div class="quiz-card__meta">
-        <span class="badge badge--ok">Live BLOL Quiz</span>
+        <span class="badge badge--accent">{{ questions.length }} Questions</span>
         <span class="quiz-topic">{{ quizTitle }}</span>
       </div>
 
       <div v-for="(q, qIdx) in questions" :key="q.question_id" class="q-block">
-        <h3 class="quiz-prompt">{{ qIdx + 1 }}. {{ q.prompt }}</h3>
+        <div class="q-head">
+          <span class="badge">{{ q.question_id }}</span>
+          <span v-if="q.concept" class="q-concept">{{ q.concept }}</span>
+        </div>
+        <h3 class="quiz-prompt">
+          {{ qIdx + 1 }}. <RichMathText :text="q.prompt" />
+        </h3>
         <div v-if="q.options && q.options.length > 0" class="options">
           <label
             v-for="opt in q.options"
@@ -133,17 +238,9 @@ async function handleSubmitQuiz(): Promise<void> {
               :value="opt"
               :disabled="Boolean(evaluation)"
             />
-            <span>{{ opt }}</span>
+            <RichMathText :text="opt" />
           </label>
         </div>
-        <input
-          v-else
-          v-model="answers[q.question_id]"
-          type="text"
-          class="short-input"
-          placeholder="Your answer..."
-          :disabled="Boolean(evaluation)"
-        />
       </div>
 
       <div v-if="!evaluation" class="quiz-actions">
@@ -159,7 +256,7 @@ async function handleSubmitQuiz(): Promise<void> {
             <span class="badge" :class="ev.is_correct ? 'badge--ok' : 'badge--err'">
               {{ ev.is_correct ? 'Correct' : 'Incorrect' }}
             </span>
-            <span>{{ ev.feedback }}</span>
+            <RichMathText :text="ev.feedback" />
           </li>
         </ul>
       </div>
@@ -238,14 +335,14 @@ async function handleSubmitQuiz(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 820px;
+  max-width: 860px;
 }
 
 .eyebrow {
   margin: 0 0 0.25rem;
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--color-primary);
+  color: var(--color-warning);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -261,20 +358,103 @@ async function handleSubmitQuiz(): Promise<void> {
   font-size: var(--text-sm);
 }
 
+.bank-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.bank-head h2 {
+  margin: 0 0 0.2rem;
+  font-size: var(--text-lg);
+}
+
+.bank-sub {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.empty-bank {
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  border: 1px dashed var(--color-border-strong);
+  font-size: var(--text-sm);
+}
+
+.material-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-subtle);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.mat-chip--selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.bank-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.count-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.count-label select,
+.quiz-gen-form input,
+.quiz-gen-form select {
+  min-height: 38px;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+
+.custom-details {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.custom-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .quiz-gen-form {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-3);
-}
-
-.quiz-gen-form input,
-.quiz-gen-form select,
-.short-input {
-  padding: 0.55rem 0.85rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-strong);
-  font-size: var(--text-sm);
 }
 
 .quiz-gen-form input {
@@ -292,7 +472,7 @@ async function handleSubmitQuiz(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 
 .quiz-topic {
@@ -301,26 +481,40 @@ async function handleSubmitQuiz(): Promise<void> {
 }
 
 .q-block {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-6);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.q-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.q-concept {
+  font-size: var(--text-xs);
+  color: var(--color-text-subtle);
 }
 
 .quiz-prompt {
   margin: 0 0 var(--space-3);
   font-size: var(--text-base);
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .options {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-bottom: var(--space-4);
 }
 
 .option {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-height: 44px;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);

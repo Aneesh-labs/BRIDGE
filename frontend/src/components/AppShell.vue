@@ -19,7 +19,7 @@ const mainNav = [
   { to: '/library', label: 'Knowledge Library', icon: 'book', accent: 'teal' },
   { to: '/explore', label: 'Explore Concepts', icon: 'compass', accent: 'violet' },
   { to: '/practice', label: 'Practice', icon: 'check', accent: 'amber' },
-  { to: '/revision', label: 'Revision', icon: 'clock', accent: 'cyan' },
+  { to: '/revision', label: 'Recent Sections', icon: 'clock', accent: 'cyan' },
 ]
 
 const mobileBottomNav = mainNav.slice(0, 5)

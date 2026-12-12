@@ -8,7 +8,7 @@ import { useAppStore } from '@/stores/app'
 const router = useRouter()
 const store = useAppStore()
 const topicInput = ref('')
-const activeTab = ref<'all' | 'concepts' | 'definitions' | 'equations'>('all')
+const activeTab = ref<'all' | 'formulas' | 'definitions' | 'summaries'>('all')
 const explaining = ref(false)
 const explainError = ref<string | null>(null)
 const explanationResult = ref<LearningArtifactPayload | null>(null)
@@ -111,7 +111,7 @@ watch(
       <div class="toolbar">
         <div class="tabs" role="tablist" aria-label="Filter knowledge items">
           <button
-            v-for="tab in (['all', 'concepts', 'definitions', 'equations'] as const)"
+            v-for="tab in (['all', 'formulas', 'definitions', 'summaries'] as const)"
             :key="tab"
             type="button"
             role="tab"
@@ -124,37 +124,23 @@ watch(
           </button>
         </div>
         <span class="counts-label">
-          {{ store.ulrKnowledge.total_concepts }} concepts ·
+          {{ store.ulrKnowledge.total_equations }} formulas ·
           {{ store.ulrKnowledge.total_definitions }} definitions ·
-          {{ store.ulrKnowledge.total_equations }} equations
+          {{ store.ulrKnowledge.total_questions }} practice MCQs
         </span>
       </div>
 
       <div class="concept-grid">
-        <template v-if="activeTab === 'all' || activeTab === 'concepts'">
-          <article v-for="c in store.ulrKnowledge.concepts" :key="c.id" class="card card--interactive concept-card">
+        <template v-if="activeTab === 'all' || activeTab === 'formulas'">
+          <article v-for="eq in store.ulrKnowledge.equations" :key="eq.id" class="card card--interactive concept-card">
             <div class="concept-card__top">
-              <span class="badge badge--teal">Concept</span>
-              <span class="provenance">{{ c.source_ref?.filename || 'Uploaded material' }}</span>
+              <span class="badge badge--cyan">{{ eq.name || 'Formula' }}</span>
+              <span class="provenance">{{ eq.source_ref?.filename || 'Analyzed material' }}</span>
             </div>
-            <h2>{{ c.title }}</h2>
-            <p class="definition">{{ c.summary }}</p>
-            <div class="card-actions">
-              <button
-                type="button"
-                class="btn btn--secondary btn--sm"
-                :disabled="explaining"
-                @click="runExplain(c.title)"
-              >
-                Explain deeper
-              </button>
-              <button
-                type="button"
-                class="btn btn--primary btn--sm"
-                @click="practiseTopic(c.title)"
-              >
-                Practise
-              </button>
+            <KatexFormula :expression="eq.expression" display-mode />
+            <p v-if="eq.context" class="definition">{{ eq.context }}</p>
+            <div v-if="eq.variables?.length" class="card-actions">
+              <span v-for="v in eq.variables" :key="v" class="badge">{{ v }}</span>
             </div>
           </article>
         </template>
@@ -163,21 +149,25 @@ watch(
           <article v-for="d in store.ulrKnowledge.definitions" :key="d.id" class="card card--interactive concept-card">
             <div class="concept-card__top">
               <span class="badge badge--ok">Definition</span>
-              <span class="provenance">{{ d.source_ref?.filename || 'Uploaded material' }}</span>
+              <span class="provenance">{{ d.source_ref?.filename || 'Analyzed material' }}</span>
             </div>
             <h2>{{ d.term }}</h2>
             <p class="definition">{{ d.statement }}</p>
+            <div class="card-actions">
+              <button type="button" class="btn btn--secondary btn--sm" @click="runExplain(d.term)">Explain deeper</button>
+              <button type="button" class="btn btn--primary btn--sm" @click="practiseTopic(d.term)">Practise</button>
+            </div>
           </article>
         </template>
 
-        <template v-if="activeTab === 'all' || activeTab === 'equations'">
-          <article v-for="eq in store.ulrKnowledge.equations" :key="eq.id" class="card card--interactive concept-card">
+        <template v-if="activeTab === 'all' || activeTab === 'summaries'">
+          <article v-for="s in (store.ulrKnowledge.summaries || [])" :key="s.source_id" class="card card--interactive concept-card">
             <div class="concept-card__top">
-              <span class="badge badge--cyan">Equation</span>
-              <span class="provenance">{{ eq.source_ref?.filename || 'Uploaded material' }}</span>
+              <span class="badge badge--teal">Summary</span>
+              <span class="provenance">{{ s.filename }}</span>
             </div>
-            <KatexFormula :expression="eq.expression" display-mode />
-            <p v-if="eq.context" class="definition">{{ eq.context }}</p>
+            <h2>{{ s.title || s.filename }}</h2>
+            <p class="definition">{{ s.central_idea }}</p>
           </article>
         </template>
       </div>
@@ -190,8 +180,8 @@ watch(
         <span>
           {{
             store.isAuthenticated
-              ? 'Upload a PDF, DOCX, or Markdown file to populate your live Knowledge Library.'
-              : 'Sign in and upload study materials to inspect extracted ULR concepts here.'
+              ? 'Go to My Materials and click "Analyse Notes" on any PDF to extract formulas, definitions, and summaries.'
+              : 'Sign in and analyze study materials to inspect extracted formulas and definitions here.'
           }}
         </span>
       </div>
