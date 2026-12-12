@@ -49,6 +49,48 @@ class _AsyncMockAIProvider:
     ) -> tuple[dict[str, Any], str]:
         self.calls.append(operation)
         await asyncio.sleep(self.delay_seconds)
+        if operation == "CURATE_SUMMARY":
+            return (
+                {
+                    "title": "Chapter 4: Motion",
+                    "central_idea": "Motion is described by velocity, acceleration, and Newton's laws.",
+                    "chapter_overview": "Covers kinematics and dynamics.",
+                    "key_takeaways": ["F = m * a"],
+                    "exam_highlights": ["Distinguish speed vs velocity"],
+                },
+                "models/gemini-4-hydrogen",
+            )
+        if operation == "CURATE_KNOWLEDGE":
+            return (
+                {
+                    "formulas": [{"name": "Newton's Second Law", "latex": "F = ma", "variables": ["F", "m", "a"], "context": "Dynamics", "source_ref": "p. 2"}],
+                    "definitions": [{"term": "Velocity", "statement": "Rate of change of displacement.", "source_ref": "p. 1"}],
+                    "concepts": [{"title": "Newton's Second Law", "summary": "Force causes acceleration.", "prerequisites": ["Velocity"], "related_to": ["Inertia"], "source_ref": "p. 2"}],
+                },
+                "models/gemini-4-hydrogen",
+            )
+        if operation == "CURATE_QUIZ_BATCH":
+            b = int(task_input.get("batch_index", 1))
+            cnt = int(task_input.get("count", 25))
+            return (
+                {
+                    "batch_index": b,
+                    "questions": [
+                        {
+                            "q_id": f"Q{b}_{i:02d}",
+                            "a_id": f"A{b}_{i:02d}",
+                            "prompt": f"Batch {b} question {i}: What is the unit of force in SI?",
+                            "options": ["Newton", "Joule", "Watt", "Pascal"],
+                            "correct_answer": "Newton",
+                            "concept": "Force",
+                            "explanation": "Force is measured in Newtons ($N = kg\\cdot m/s^2$).",
+                            "source_ref": "p. 2",
+                        }
+                        for i in range(1, cnt + 1)
+                    ],
+                },
+                "models/gemini-4-hydrogen",
+            )
         if operation == "ANALYZE_NOTES":
             return (
                 {
@@ -240,17 +282,28 @@ def test_notes_caching_parallel_sections_and_single_call_quiz(monkeypatch) -> No
     headers = {"Authorization": f"Bearer {token}"}
     client = TestClient(app)
 
-    # 1. Notes analysis: 1 LLM call, then instant cache hit on repeat
+    # 1. Analyse Notes: 4 concurrent calls (Summary + Knowledge + 2x25 MCQs = 50 MCQs), then instant cache hit
     r1 = client.post("/api/v1/learn/analyze-notes", headers=headers, json={"source_id": str(source_id)})
     assert r1.status_code == 200
-    assert r1.json()["perf"]["llm_calls"] == 1
+    assert r1.json()["perf"]["llm_calls"] == 4
     assert r1.json()["perf"]["cache_hit"] is False
-    assert r1.json()["content"]["central_idea"]
+    assert r1.json()["content"]["question_count"] == 50
+    assert r1.json()["content"]["summary"]["central_idea"]
 
     r2 = client.post("/api/v1/learn/analyze-notes", headers=headers, json={"source_id": str(source_id)})
     assert r2.status_code == 200
     assert r2.json()["perf"]["llm_calls"] == 0
     assert r2.json()["perf"]["cache_hit"] is True
+
+    # 1b. Multi-PDF Practice session draws from pre-curated 50-question bank (0 LLM calls)
+    r_prac = client.post(
+        "/api/v1/learn/practice/session",
+        headers=headers,
+        json={"source_ids": [str(source_id)], "count": 15},
+    )
+    assert r_prac.status_code == 200
+    assert r_prac.json()["perf"]["llm_calls"] == 0
+    assert len(r_prac.json()["content"]["questions"]) == 15
 
     # 2. Parallel Section Analysis: 3 sections with 50ms sleep each run concurrently (< 140ms)
     t0 = time.perf_counter()

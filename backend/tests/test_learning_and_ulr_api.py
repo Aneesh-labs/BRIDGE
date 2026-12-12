@@ -106,7 +106,21 @@ def test_ulr_inspection_and_concept_search(monkeypatch) -> None:
                 content=ulr_doc.model_dump(mode="json"),
                 source_references=[{"source_id": str(source_id), "filename": "motion.pdf"}],
                 created_at=datetime.now(timezone.utc),
-            )
+            ),
+            SimpleNamespace(
+                id=uuid.uuid4(),
+                user_id=user_id,
+                artifact_type="MaterialKnowledge",
+                content={
+                    "source_id": str(source_id),
+                    "filename": "motion.pdf",
+                    "formulas": [{"name": "Newton's Second Law", "latex": "F = ma", "variables": ["F", "m", "a"], "context": "Classical mechanics"}],
+                    "definitions": [{"term": "Acceleration", "statement": "Rate of change of velocity."}],
+                    "concepts": [{"title": "Newton's Second Law", "summary": "Force equals mass times acceleration."}],
+                },
+                source_references=[{"source_id": str(source_id), "filename": "motion.pdf"}],
+                created_at=datetime.now(timezone.utc),
+            ),
         ]
 
     monkeypatch.setattr(SourceRecordRepository, "get_by_id_and_owner", fake_get_source)

@@ -107,12 +107,68 @@ ANALYZE_SECTION_TEMPLATE = PromptTemplate(
     output_schema_hint='{"section_id": str, "title": str, "source_location": str, "core_objective": str, "key_concepts": [str], "detailed_explanation": str, "logical_structure": [str], "important_relationships": [str], "equations_and_examples": [{"item": str, "explanation": str}], "prerequisites": [str], "connections_to_other_sections": [str], "potential_misunderstandings": [str], "understanding_questions": [{"question": str, "expected_insight": str}]}',
 )
 
+CURATE_QUIZ_BATCH_TEMPLATE = PromptTemplate(
+    prompt_id="bridge.curate_quiz_batch",
+    version="1.0.0",
+    operation="CURATE_QUIZ_BATCH",
+    task=(
+        "As an expert academic examiner, curate an exact batch of compulsory multiple-choice questions "
+        "covering the entire supplied material. Exclude or substantially reframe any end-of-chapter/backside "
+        "textbook questions so every question tests genuine understanding."
+    ),
+    required_inputs=("filename", "batch_index", "count", "document_context"),
+    optional_inputs=("avoid_concepts",),
+    constraints=(
+        "Produce EXACTLY `count` unique MCQs — no fewer, no duplicates.",
+        "Each MCQ MUST have a unique `q_id` (e.g. 'Q1_01'), unique `a_id` (e.g. 'A1_01'), 4 distinct options, exact `correct_answer` matching one option verbatim, `concept`, `explanation`, and `source_ref`.",
+        "Format all mathematical expressions in clean LaTeX wrapped in $...$ inside prompt/options/explanation, or plain text if non-math.",
+        "Ground every question strictly in the supplied document_context; never invent facts.",
+    ),
+    output_schema_hint='{"batch_index": int, "questions": [{"q_id": str, "a_id": str, "prompt": str, "options": [str, str, str, str], "correct_answer": str, "concept": str, "explanation": str, "source_ref": str}]}',
+)
+
+CURATE_SUMMARY_TEMPLATE = PromptTemplate(
+    prompt_id="bridge.curate_summary",
+    version="1.0.0",
+    operation="CURATE_SUMMARY",
+    task="Generate a clear, comprehensive, source-grounded study summary of the uploaded material.",
+    required_inputs=("filename", "document_context"),
+    optional_inputs=(),
+    constraints=(
+        "Capture the central idea, chapter overview, key takeaways, and exam highlights.",
+        "Preserve exact scientific terminology and LaTeX equations where relevant.",
+        "Never invent facts not supported by document_context.",
+    ),
+    output_schema_hint='{"title": str, "central_idea": str, "chapter_overview": str, "key_takeaways": [str], "exam_highlights": [str]}',
+)
+
+CURATE_KNOWLEDGE_TEMPLATE = PromptTemplate(
+    prompt_id="bridge.curate_knowledge",
+    version="1.0.0",
+    operation="CURATE_KNOWLEDGE",
+    task=(
+        "Extract ONLY genuine, complete scientific/mathematical formulas (as clean LaTeX), "
+        "authoritative definitions/key answers, and core concepts with their relationships."
+    ),
+    required_inputs=("filename", "document_context"),
+    optional_inputs=(),
+    constraints=(
+        "NEVER include trivial arithmetic, figure numbers, or fragment equations like '100 = (5.1)' or 'g = 100g'.",
+        "Every formula MUST be valid, compilable LaTeX (without surrounding $ signs in the `latex` field) with variable meanings and context.",
+        "Distinguish formulas/definitions (for Knowledge Library) from concepts & relationships (for Explore Concepts).",
+    ),
+    output_schema_hint='{"formulas": [{"name": str, "latex": str, "variables": [str], "context": str, "source_ref": str}], "definitions": [{"term": str, "statement": str, "source_ref": str}], "concepts": [{"title": str, "summary": str, "prerequisites": [str], "related_to": [str], "source_ref": str}]}',
+)
+
 _TEMPLATES: dict[str, PromptTemplate] = {
     "EXPLAIN": EXPLAIN_TEMPLATE,
     "DEFINE": DEFINE_TEMPLATE,
     "QUIZ": QUIZ_TEMPLATE,
     "ANALYZE_NOTES": ANALYZE_NOTES_TEMPLATE,
     "ANALYZE_SECTION": ANALYZE_SECTION_TEMPLATE,
+    "CURATE_QUIZ_BATCH": CURATE_QUIZ_BATCH_TEMPLATE,
+    "CURATE_SUMMARY": CURATE_SUMMARY_TEMPLATE,
+    "CURATE_KNOWLEDGE": CURATE_KNOWLEDGE_TEMPLATE,
 }
 
 

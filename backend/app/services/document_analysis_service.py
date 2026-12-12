@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -460,6 +461,282 @@ class DocumentAnalysisService:
                 artifact_type="QuizArtifact",
                 content=full_content,
                 source_references=source_refs,
+            )
+
+        trace.finish(len(json.dumps(full_content)))
+        trace.log_summary()
+        return saved.id, quiz_artifact, trace.to_dict()
+
+    async def analyze_material_full(
+        self,
+        *,
+        user_id: uuid.UUID,
+        source_id: uuid.UUID,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Run concurrent 3-role Analyse Notes pipeline: 50 MCQs (2x25), Summary, and Knowledge/Formulas."""
+        trace = PerformanceTrace(operation="analyze_notes_3call", request_id=request_id)
+        _ulr_doc, hdoc = await self._load_source_hdoc(user_id=user_id, source_id=source_id, trace=trace)
+
+        sum_key = f"mat_summary:{source_id}:{hdoc.content_hash}"
+        know_key = f"mat_knowledge:{source_id}:{hdoc.content_hash}"
+        quiz_key = f"mat_quiz50:{source_id}:{hdoc.content_hash}"
+
+        cached_sum = await self._find_cached_artifact(user_id=user_id, artifact_type="MaterialSummary", cache_key=sum_key, trace=trace)
+        cached_know = await self._find_cached_artifact(user_id=user_id, artifact_type="MaterialKnowledge", cache_key=know_key, trace=trace)
+        cached_quiz = await self._find_cached_artifact(user_id=user_id, artifact_type="MaterialQuizBank", cache_key=quiz_key, trace=trace)
+
+        if cached_sum is not None and cached_know is not None and cached_quiz is not None:
+            trace.cache_hit = True
+            trace.finish(0)
+            trace.log_summary()
+            return {
+                "source_id": str(source_id),
+                "filename": hdoc.filename,
+                "summary_artifact_id": str(cached_sum.id),
+                "knowledge_artifact_id": str(cached_know.id),
+                "quiz_bank_artifact_id": str(cached_quiz.id),
+                "summary": cached_sum.content,
+                "knowledge": cached_know.content,
+                "question_count": len(cached_quiz.content.get("questions", [])),
+                "perf": trace.to_dict(),
+            }
+
+        provider = resolve_ai_provider(self._settings, self._provider_override)
+        doc_context = hdoc.to_shared_context_dict(max_sections=16, max_chars_per_section=1400)
+
+        async def _run_summary() -> dict[str, Any]:
+            payload, model_id = await _call_provider_async(
+                provider,
+                operation="CURATE_SUMMARY",
+                task_input={"filename": hdoc.filename, "document_context": doc_context},
+                required_capabilities=("reasoning", "structured_json"),
+                trace=trace,
+            )
+            return {
+                "_cache_key": sum_key,
+                "source_id": str(source_id),
+                "filename": hdoc.filename,
+                "model_used": model_id,
+                "title": payload.get("title") or hdoc.filename,
+                "central_idea": payload.get("central_idea") or "",
+                "chapter_overview": payload.get("chapter_overview") or "",
+                "key_takeaways": payload.get("key_takeaways") or [],
+                "exam_highlights": payload.get("exam_highlights") or [],
+            }
+
+        async def _run_knowledge() -> dict[str, Any]:
+            payload, model_id = await _call_provider_async(
+                provider,
+                operation="CURATE_KNOWLEDGE",
+                task_input={"filename": hdoc.filename, "document_context": doc_context},
+                required_capabilities=("reasoning", "structured_json"),
+                trace=trace,
+            )
+            clean_formulas = []
+            for f in payload.get("formulas") or []:
+                if not isinstance(f, dict):
+                    continue
+                latex = str(f.get("latex") or "").strip().strip("$").strip()
+                if not latex:
+                    continue
+                clean_formulas.append(
+                    {
+                        "name": str(f.get("name") or "Formula"),
+                        "latex": latex,
+                        "variables": list(f.get("variables") or []),
+                        "context": str(f.get("context") or ""),
+                        "source_ref": str(f.get("source_ref") or hdoc.filename),
+                    }
+                )
+            return {
+                "_cache_key": know_key,
+                "source_id": str(source_id),
+                "filename": hdoc.filename,
+                "model_used": model_id,
+                "formulas": clean_formulas,
+                "definitions": list(payload.get("definitions") or []),
+                "concepts": list(payload.get("concepts") or []),
+            }
+
+        async def _run_quiz_batch(batch_index: int, count: int) -> list[dict[str, Any]]:
+            payload, _model_id = await _call_provider_async(
+                provider,
+                operation="CURATE_QUIZ_BATCH",
+                task_input={
+                    "filename": hdoc.filename,
+                    "batch_index": batch_index,
+                    "count": count,
+                    "document_context": doc_context,
+                },
+                required_capabilities=("reasoning", "structured_json"),
+                trace=trace,
+            )
+            return list(payload.get("questions") or [])
+
+        try:
+            summary_content, knowledge_content, batch1_raw, batch2_raw = await asyncio.gather(
+                _run_summary(),
+                _run_knowledge(),
+                _run_quiz_batch(1, 25),
+                _run_quiz_batch(2, 25),
+            )
+        except ProviderError as exc:
+            raise AppException(str(exc), error_code=exc.code or "AI_PROVIDER_ERROR", status_code=502) from exc
+
+        # Deduplicate and normalize up to 50 curated MCQs with q_id / a_id / 4 options
+        seen_prompts: set[str] = set()
+        curated_questions: list[dict[str, Any]] = []
+        for idx, raw_q in enumerate([*batch1_raw, *batch2_raw], start=1):
+            if not isinstance(raw_q, dict):
+                continue
+            prompt = str(raw_q.get("prompt") or "").strip()
+            options = [str(o).strip() for o in (raw_q.get("options") or []) if str(o).strip()]
+            correct = str(raw_q.get("correct_answer") or "").strip()
+            if not prompt or len(options) < 2 or not correct:
+                continue
+            norm = " ".join(prompt.lower().split())
+            if norm in seen_prompts:
+                continue
+            seen_prompts.add(norm)
+            if correct not in options:
+                options[0] = correct
+            curated_questions.append(
+                {
+                    "question_id": str(raw_q.get("q_id") or f"Q_{len(curated_questions) + 1:02d}"),
+                    "answer_id": str(raw_q.get("a_id") or f"A_{len(curated_questions) + 1:02d}"),
+                    "question_type": "mcq",
+                    "prompt": prompt,
+                    "options": options[:4],
+                    "correct_answer": correct,
+                    "concept": str(raw_q.get("concept") or "Core Concept"),
+                    "explanation": str(raw_q.get("explanation") or ""),
+                    "source_ref": str(raw_q.get("source_ref") or hdoc.filename),
+                    "source_id": str(source_id),
+                    "filename": hdoc.filename,
+                }
+            )
+            if len(curated_questions) >= 50:
+                break
+
+        quiz_bank_content: dict[str, Any] = {
+            "_cache_key": quiz_key,
+            "source_id": str(source_id),
+            "filename": hdoc.filename,
+            "question_count": len(curated_questions),
+            "questions": curated_questions,
+        }
+
+        source_refs = [{"source_id": str(source_id), "filename": hdoc.filename}]
+        with trace.measure("db"):
+            sum_art = await self._artifacts.create(
+                user_id=user_id,
+                artifact_type="MaterialSummary",
+                content=summary_content,
+                source_references=source_refs,
+            )
+            know_art = await self._artifacts.create(
+                user_id=user_id,
+                artifact_type="MaterialKnowledge",
+                content=knowledge_content,
+                source_references=source_refs,
+            )
+            quiz_art = await self._artifacts.create(
+                user_id=user_id,
+                artifact_type="MaterialQuizBank",
+                content=quiz_bank_content,
+                source_references=source_refs,
+            )
+
+        trace.finish(len(json.dumps(quiz_bank_content)))
+        trace.log_summary()
+        return {
+            "source_id": str(source_id),
+            "filename": hdoc.filename,
+            "summary_artifact_id": str(sum_art.id),
+            "knowledge_artifact_id": str(know_art.id),
+            "quiz_bank_artifact_id": str(quiz_art.id),
+            "summary": summary_content,
+            "knowledge": knowledge_content,
+            "question_count": len(curated_questions),
+            "perf": trace.to_dict(),
+        }
+
+    async def create_practice_session(
+        self,
+        *,
+        user_id: uuid.UUID,
+        source_ids: list[uuid.UUID],
+        count: int = 20,
+        request_id: str | None = None,
+    ) -> tuple[uuid.UUID, QuizArtifact, dict[str, Any]]:
+        """Assemble a fast multi-PDF practice quiz from pre-curated MaterialQuizBank artifacts."""
+        trace = PerformanceTrace(operation="practice_session", request_id=request_id)
+        if not source_ids or len(source_ids) > 3:
+            raise AppException(
+                "Select between 1 and 3 analyzed materials for practice.",
+                error_code="INVALID_PRACTICE_SELECTION",
+                status_code=422,
+            )
+
+        with trace.measure("db"):
+            all_arts = await self._artifacts.list_by_owner(user_id=user_id, limit=100)
+
+        wanted_ids = {str(s) for s in source_ids}
+        pool: list[dict[str, Any]] = []
+        filenames: list[str] = []
+        found_sources: set[str] = set()
+
+        for art in all_arts:
+            if getattr(art, "artifact_type", None) != "MaterialQuizBank":
+                continue
+            content = getattr(art, "content", None)
+            if not isinstance(content, dict):
+                continue
+            sid = str(content.get("source_id") or "")
+            if sid in wanted_ids and sid not in found_sources:
+                found_sources.add(sid)
+                filenames.append(str(content.get("filename") or sid))
+                pool.extend(list(content.get("questions") or []))
+
+        if not pool:
+            raise AppException(
+                "Selected material(s) have not been analyzed yet. Click 'Analyse Notes' in My Materials first.",
+                error_code="MATERIAL_NOT_ANALYZED",
+                status_code=400,
+            )
+
+        rng = random.Random()
+        shuffled = list(pool)
+        rng.shuffle(shuffled)
+        selected_qs = shuffled[: min(count, len(shuffled))]
+
+        source_label = ", ".join(filenames[:3])
+        quiz_artifact = QuizArtifact.model_validate(
+            {
+                "artifact_id": f"quiz_{uuid.uuid4().hex[:12]}",
+                "owner_user_id": str(user_id),
+                "session_id": f"sess_{uuid.uuid4().hex[:12]}",
+                "task_id": f"task_{uuid.uuid4().hex[:12]}",
+                "source_label": source_label,
+                "difficulty": "adaptive",
+                "questions": selected_qs,
+                "generated_by": "bridge_curated_bank",
+            }
+        )
+        full_content = quiz_artifact.model_dump(mode="json")
+        for idx, q_meta in enumerate(selected_qs):
+            if idx < len(full_content["questions"]):
+                full_content["questions"][idx]["concept"] = q_meta.get("concept", "Core Concept")
+                full_content["questions"][idx]["source_reference"] = q_meta.get("source_ref", source_label)
+                full_content["questions"][idx]["answer_id"] = q_meta.get("answer_id", "")
+
+        with trace.measure("db"):
+            saved = await self._artifacts.create(
+                user_id=user_id,
+                artifact_type="QuizArtifact",
+                content=full_content,
+                source_references=[{"source_id": sid} for sid in found_sources],
             )
 
         trace.finish(len(json.dumps(full_content)))

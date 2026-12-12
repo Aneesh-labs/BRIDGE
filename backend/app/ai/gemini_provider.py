@@ -101,7 +101,7 @@ class GeminiAIProvider(AIProvider):
         timeout_seconds: float = 30.0,
         max_retries: int = 1,
         max_fallback_candidates: int = 4,
-        max_output_tokens: int = 4096,
+        max_output_tokens: int = 8192,
         grounding_mode: GroundingMode | None = None,
         registry: GeminiModelRegistry | None = None,
         client: Any | None = None,

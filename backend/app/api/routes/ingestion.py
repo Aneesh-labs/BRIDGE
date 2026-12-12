@@ -51,6 +51,10 @@ class MaterialStatusResponse(BaseModel):
     processing_status: str
     created_at: datetime
     ulr_summary: ULRSummaryResponse | None = None
+    analyzed: bool = False
+    question_bank_count: int = 0
+    formula_count: int = 0
+    concept_count: int = 0
 
 
 class MaterialULRResponse(BaseModel):
@@ -61,6 +65,30 @@ class MaterialULRResponse(BaseModel):
     ulr: dict[str, Any]
 
 
+async def _analysis_stats_by_source(
+    session: AsyncSession, *, user_id: uuid.UUID
+) -> dict[str, dict[str, int | bool]]:
+    arts = await LearningArtifactRepository(session).list_by_owner(user_id=user_id, limit=120)
+    stats: dict[str, dict[str, int | bool]] = {}
+    for art in arts:
+        atype = getattr(art, "artifact_type", None)
+        content = getattr(art, "content", None)
+        if not isinstance(content, dict):
+            continue
+        sid = str(content.get("source_id") or "")
+        if not sid:
+            continue
+        entry = stats.setdefault(sid, {"analyzed": False, "q": 0, "f": 0, "c": 0})
+        if atype == "MaterialQuizBank":
+            entry["analyzed"] = True
+            entry["q"] = max(int(entry["q"]), int(content.get("question_count") or len(content.get("questions") or [])))
+        elif atype == "MaterialKnowledge":
+            entry["analyzed"] = True
+            entry["f"] = max(int(entry["f"]), len(content.get("formulas") or []))
+            entry["c"] = max(int(entry["c"]), len(content.get("concepts") or []))
+    return stats
+
+
 @router.get("", response_model=list[MaterialStatusResponse])
 async def list_materials(
     user_id: uuid.UUID = Depends(get_current_user_id),
@@ -69,6 +97,7 @@ async def list_materials(
     repo = SourceRecordRepository(session)
     records = await repo.list_by_owner(user_id=user_id, limit=50)
     ulr_by_source = await load_user_ulr_documents(session, user_id=user_id, limit=100)
+    astats = await _analysis_stats_by_source(session, user_id=user_id)
 
     items: list[MaterialStatusResponse] = []
     for rec in records:
@@ -78,6 +107,7 @@ async def list_materials(
             if pair is not None
             else None
         )
+        st = astats.get(str(rec.id), {})
         items.append(
             MaterialStatusResponse(
                 source_id=rec.id,
@@ -87,6 +117,10 @@ async def list_materials(
                 processing_status=rec.processing_status,
                 created_at=rec.created_at,
                 ulr_summary=summary,
+                analyzed=bool(st.get("analyzed", False)),
+                question_bank_count=int(st.get("q", 0)),
+                formula_count=int(st.get("f", 0)),
+                concept_count=int(st.get("c", 0)),
             )
         )
     return items

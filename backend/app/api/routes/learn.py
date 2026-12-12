@@ -52,6 +52,11 @@ class AnalyzeNotesRequest(BaseModel):
     source_id: uuid.UUID
 
 
+class PracticeSessionRequest(BaseModel):
+    source_ids: list[uuid.UUID] = Field(min_length=1, max_length=3)
+    count: int = Field(default=20, ge=1, le=50)
+
+
 class AnalyzeSectionsRequest(BaseModel):
     source_id: uuid.UUID
     section_ids: list[str] | None = None
@@ -183,16 +188,37 @@ async def analyze_notes(
     user_id: uuid.UUID = Depends(get_current_user_id),
     analysis_service: DocumentAnalysisService = Depends(_get_analysis_service),
 ) -> LearningArtifactResponse:
-    res = await analysis_service.analyze_notes(
+    res = await analysis_service.analyze_material_full(
         user_id=user_id,
         source_id=payload.source_id,
         request_id=getattr(request.state, "request_id", None),
     )
     return LearningArtifactResponse(
-        artifact_id=res.artifact_id,
-        artifact_type=res.artifact_type,
-        content=res.content,
-        perf=res.perf,
+        artifact_id=uuid.UUID(res["summary_artifact_id"]),
+        artifact_type="MaterialAnalysis",
+        content=res,
+        perf=res["perf"],
+    )
+
+
+@router.post("/practice/session", response_model=LearningArtifactResponse)
+async def start_practice_session(
+    payload: PracticeSessionRequest,
+    request: Request,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    analysis_service: DocumentAnalysisService = Depends(_get_analysis_service),
+) -> LearningArtifactResponse:
+    art_id, artifact, perf = await analysis_service.create_practice_session(
+        user_id=user_id,
+        source_ids=payload.source_ids,
+        count=payload.count,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return LearningArtifactResponse(
+        artifact_id=art_id,
+        artifact_type=artifact.artifact_type,
+        content=artifact.model_dump(mode="json"),
+        perf=perf,
     )
 
 
