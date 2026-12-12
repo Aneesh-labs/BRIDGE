@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -80,6 +81,22 @@ def _infer_capabilities(model_id: str, supported_actions: tuple[str, ...]) -> fr
     return frozenset(caps)
 
 
+def _model_generation_priority(model_id: str) -> int:
+    """Rank Gemini 4 models first while preserving existing tie-breaking for others."""
+    lower = model_id.lower()
+    if "gemini-4-hydrogen" in lower:
+        return 0
+    if "gemini-4-neon" in lower:
+        return 1
+    if "gemini-4-argon" in lower:
+        return 2
+    if "gemini-4-carbon" in lower:
+        return 3
+    if "gemini-4" in lower:
+        return 4
+    return 10
+
+
 class GeminiModelRegistry:
     """Discovers, qualifies, ranks, and tracks circuit-breaker state for models."""
 
@@ -87,6 +104,13 @@ class GeminiModelRegistry:
         self._models: dict[str, DiscoveredModel] = {}
         self._lock = threading.Lock()
         self._qualification_ttl = timedelta(seconds=qualification_ttl_seconds)
+        self._last_discovered_at: float | None = None
+
+    def is_fresh(self, ttl_seconds: float = 900.0) -> bool:
+        with self._lock:
+            if self._last_discovered_at is None or not self._models:
+                return False
+            return (time.monotonic() - self._last_discovered_at) < ttl_seconds
 
     def discover_models(self, client: Any) -> list[DiscoveredModel]:
         """Query `client.models.list()` across pages and record normalized metadata."""
@@ -131,6 +155,8 @@ class GeminiModelRegistry:
                 f"Failed to discover Gemini models ({type(exc).__name__}).",
                 code="BLOL-A003",
             ) from exc
+        with self._lock:
+            self._last_discovered_at = time.monotonic()
         return discovered
 
     def list_models(self) -> list[DiscoveredModel]:
@@ -331,6 +357,7 @@ class GeminiModelRegistry:
                 qual_rank.get(m.qualification_status, 9),
                 life_rank.get(m.lifecycle_status, 9),
                 fam_rank.get(m.model_family, 9),
+                _model_generation_priority(m.model_id),
                 m.measured_latency_ms if m.measured_latency_ms is not None else 999999.0,
                 -(m.output_token_limit or 0),
                 m.model_id,
@@ -356,3 +383,22 @@ class GeminiModelRegistry:
                 code="BLOL-A003",
             )
         return candidates[0]
+
+
+_SHARED_REGISTRIES_LOCK = threading.Lock()
+_SHARED_REGISTRIES: dict[str, GeminiModelRegistry] = {}
+
+
+def get_shared_gemini_registry(api_key: str | None = None) -> GeminiModelRegistry:
+    """Return a process-wide GeminiModelRegistry keyed by a hash of the credential."""
+    key_hash = (
+        hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
+        if api_key
+        else "default"
+    )
+    with _SHARED_REGISTRIES_LOCK:
+        reg = _SHARED_REGISTRIES.get(key_hash)
+        if reg is None:
+            reg = GeminiModelRegistry()
+            _SHARED_REGISTRIES[key_hash] = reg
+        return reg

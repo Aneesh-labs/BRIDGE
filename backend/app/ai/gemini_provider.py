@@ -22,6 +22,7 @@ from .gemini_registry import (
     GeminiModelRegistry,
     ModelFamily,
     ModelFamilyPolicy,
+    get_shared_gemini_registry,
 )
 from .prompts import GroundingMode, build_operation_prompt
 
@@ -99,8 +100,8 @@ class GeminiAIProvider(AIProvider):
         family_policy: ModelFamilyPolicy = "gemini_only",
         timeout_seconds: float = 30.0,
         max_retries: int = 1,
-        max_fallback_candidates: int = 10,
-        max_output_tokens: int = 2048,
+        max_fallback_candidates: int = 4,
+        max_output_tokens: int = 4096,
         grounding_mode: GroundingMode | None = None,
         registry: GeminiModelRegistry | None = None,
         client: Any | None = None,
@@ -122,7 +123,9 @@ class GeminiAIProvider(AIProvider):
         self._max_fallback_candidates = max_fallback_candidates
         self._max_output_tokens = max_output_tokens
         self._grounding_mode = grounding_mode
-        self.registry = registry or GeminiModelRegistry()
+        self.registry = registry or (
+            get_shared_gemini_registry(raw_key) if client is None else GeminiModelRegistry()
+        )
         self.last_metadata: ProviderCallMetadata | None = None
         self._client = client or genai.Client(
             api_key=raw_key,
@@ -140,7 +143,7 @@ class GeminiAIProvider(AIProvider):
         self,
         required_capabilities: tuple[str, ...],
     ) -> list[DiscoveredModel]:
-        if not self.registry.list_models():
+        if not self.registry.is_fresh():
             self.registry.discover_models(self._client)
 
         candidates = self.registry.get_ranked_candidates(
@@ -182,7 +185,14 @@ class GeminiAIProvider(AIProvider):
         fallback_reason: str | None,
         attempts: int,
     ) -> tuple[dict[str, Any], str]:
-        raw_text = _check_safety_or_empty(response, operation)
+        raw_text = _check_safety_or_empty(response, operation).strip()
+        if raw_text.startswith("```"):
+            lines = raw_text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            raw_text = "\n".join(lines).strip()
         parsed = json.loads(raw_text)
         if not isinstance(parsed, dict):
             raise ProviderError(
