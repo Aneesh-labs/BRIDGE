@@ -8,11 +8,17 @@
 **Development environment:** Google Antigravity  
 **UI prototyping:** Lovable  
 **Technical planning and prompt engineering:** ChatGPT  
-**Primary AI provider:** Google Gemini API  
-**Frontend:** Vue 3 + TypeScript  
-**Backend:** Python + FastAPI  
-**Database:** PostgreSQL  
-**Initial hosting:** Vercel, with supporting services where required
+**Primary AI provider:** Google Gemini API (`google-genai`, dynamic model discovery + `ThinkingConfig(thinking_budget=0)`)  
+**Frontend:** Vue 3 + TypeScript + Vite + Pinia + Vue Router + KaTeX  
+**Backend:** Python + FastAPI + SQLAlchemy 2.x (async) + Alembic  
+**Database:** PostgreSQL (Neon)  
+**Hosting:** Vercel (Frontend), Render (Backend), Neon (Database)  
+
+## Current Implementation Status (Stage 5.5)
+- **BLOL Compiler & Runtime:** Lexer, Parser, AST, Semantic Validator, Type Resolver, Execution Planner, Permission/Capability Checks, Execution Engine, OutputValidator (`EXPLAIN`, `DEFINE`, `QUIZ` implemented).
+- **Backend & Database:** FastAPI + Neon PostgreSQL (`asyncpg` SSL handling), JWT auth, owner-scoped material ingestion (PDF, DOCX, Markdown, images), and ULR storage.
+- **3-Role Analyse Notes Pipeline (`POST /api/v1/learn/analyze-notes`):** Concurrent `asyncio.gather` execution producing `MaterialSummary`, `MaterialKnowledge` (LaTeX formulas, definitions, concepts), and `MaterialQuizBank` (50 grounded MCQs in 2×25 batches).
+- **Knowledge Library, Explore & Multi-PDF Practice:** `GET /api/v1/ulr/concepts` serves Gemini-curated knowledge; `POST /api/v1/learn/practice/session` draws 10/20/30/50 questions from 1–3 analyzed PDFs with zero-error KaTeX rendering (`KatexFormula` + `RichMathText`).
 
 ---
 
