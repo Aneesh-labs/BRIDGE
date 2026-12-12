@@ -149,48 +149,70 @@ def build_hierarchical_document(doc: ULRDocument) -> HierarchicalDocument:
         }
 
     for _ord, kind, text, page, spath, seg_id in entries:
-        is_heading = kind == "heading" or (kind == "explanation" and len(text) < 95 and bool(_HEADING_LINE_RE.match(text.strip())))
-        if is_heading:
-            if current is not None and (current["lines"] or current["equations"] or current["definitions"]):  # type: ignore[truthy-bool]
-                sections_raw.append(current)
-            level = max(1, len(spath)) if spath else 1
-            current = _start_section(text, level, page, spath)
-            cast_segs: list[str] = current["segment_ids"]  # type: ignore[assignment]
-            if seg_id not in cast_segs:
-                cast_segs.append(seg_id)
-            continue
-
-        if current is None:
-            fallback_title = spath[-1] if spath else (f"Page {page}" if page else "Overview")
-            current = _start_section(fallback_title, 1, page, spath)
-
-        if page is not None:
-            if current["page_start"] is None or page < int(current["page_start"]):  # type: ignore[arg-type]
-                current["page_start"] = page
-            if current["page_end"] is None or page > int(current["page_end"]):  # type: ignore[arg-type]
-                current["page_end"] = page
-
-        lines: list[str] = current["lines"]  # type: ignore[assignment]
-        eqs: list[str] = current["equations"]  # type: ignore[assignment]
-        defs: list[str] = current["definitions"]  # type: ignore[assignment]
-        segs: list[str] = current["segment_ids"]  # type: ignore[assignment]
-
-        if seg_id not in segs:
-            segs.append(seg_id)
-        if kind == "equation" and text not in eqs:
-            eqs.append(text)
-        elif kind == "definition" and text not in defs:
-            defs.append(text)
+        # Split multi-line explanation blocks so embedded headings (e.g. "4.1 Kinematics\n...") start new sections
+        sub_items: list[tuple[str, str]]
+        if kind == "explanation" and "\n" in text:
+            sub_items = []
+            buf: list[str] = []
+            for raw_line in text.splitlines():
+                stripped = raw_line.strip()
+                if stripped and len(stripped) < 95 and _HEADING_LINE_RE.match(stripped):
+                    if buf:
+                        sub_items.append(("explanation", "\n".join(buf)))
+                        buf = []
+                    sub_items.append(("heading", stripped))
+                else:
+                    buf.append(raw_line)
+            if buf:
+                sub_items.append(("explanation", "\n".join(buf)))
         else:
-            lines.append(text)
-            for m in _INLINE_EQ_RE.findall(text):
-                cleaned_eq = m.strip()
-                if cleaned_eq not in eqs and len(eqs) < 20:
-                    eqs.append(cleaned_eq)
-            for term, stmt in _INLINE_DEF_RE.findall(text):
-                d_str = f"{term.strip()}: {stmt.strip()}"
-                if d_str not in defs and len(defs) < 20:
-                    defs.append(d_str)
+            is_single_heading = kind == "heading" or (
+                kind == "explanation" and len(text) < 95 and bool(_HEADING_LINE_RE.match(text.strip()))
+            )
+            sub_items = [("heading" if is_single_heading else kind, text)]
+
+        for sub_kind, sub_text in sub_items:
+            if sub_kind == "heading":
+                if current is not None and (current["lines"] or current["equations"] or current["definitions"]):  # type: ignore[truthy-bool]
+                    sections_raw.append(current)
+                level = max(1, len(spath)) if spath else 1
+                current = _start_section(sub_text, level, page, spath)
+                cast_segs: list[str] = current["segment_ids"]  # type: ignore[assignment]
+                if seg_id not in cast_segs:
+                    cast_segs.append(seg_id)
+                continue
+
+            if current is None:
+                fallback_title = spath[-1] if spath else (f"Page {page}" if page else "Overview")
+                current = _start_section(fallback_title, 1, page, spath)
+
+            if page is not None:
+                if current["page_start"] is None or page < int(current["page_start"]):  # type: ignore[arg-type]
+                    current["page_start"] = page
+                if current["page_end"] is None or page > int(current["page_end"]):  # type: ignore[arg-type]
+                    current["page_end"] = page
+
+            lines: list[str] = current["lines"]  # type: ignore[assignment]
+            eqs: list[str] = current["equations"]  # type: ignore[assignment]
+            defs: list[str] = current["definitions"]  # type: ignore[assignment]
+            segs: list[str] = current["segment_ids"]  # type: ignore[assignment]
+
+            if seg_id not in segs:
+                segs.append(seg_id)
+            if sub_kind == "equation" and sub_text not in eqs:
+                eqs.append(sub_text)
+            elif sub_kind == "definition" and sub_text not in defs:
+                defs.append(sub_text)
+            else:
+                lines.append(sub_text)
+                for m in _INLINE_EQ_RE.findall(sub_text):
+                    cleaned_eq = m.strip()
+                    if cleaned_eq not in eqs and len(eqs) < 20:
+                        eqs.append(cleaned_eq)
+                for term, stmt in _INLINE_DEF_RE.findall(sub_text):
+                    d_str = f"{term.strip()}: {stmt.strip()}"
+                    if d_str not in defs and len(defs) < 20:
+                        defs.append(d_str)
 
     if current is not None:
         sections_raw.append(current)

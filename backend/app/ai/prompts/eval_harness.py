@@ -45,7 +45,7 @@ DEFAULT_EVAL_CASES: tuple[PromptEvalCase, ...] = (
         operation="QUIZ",
         grounding_mode="SOURCE_ASSISTED",
         task_input={"source_label": "Calculus", "count": 3, "types": ["mcq", "numerical"]},
-        expected_substrings=("bridge.quiz@1.0.0", "Calculus"),
+        expected_substrings=("bridge.quiz@2.0.0", "Calculus"),
     ),
 )
 

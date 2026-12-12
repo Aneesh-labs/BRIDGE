@@ -170,6 +170,7 @@ class GeminiAIProvider(AIProvider):
             system_instruction=built.system_instruction,
             response_mime_type="application/json",
             max_output_tokens=self._max_output_tokens,
+            thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
         )
         return built, config
 

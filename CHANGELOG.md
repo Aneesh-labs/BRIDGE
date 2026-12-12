@@ -1,5 +1,15 @@
 # CHANGELOG.md
 
+## [Stage 5.4 - Performance & Document Intelligence Overhaul] - 2026-12-12
+### Added
+- `PerformanceTrace` (`backend/app/core/perf.py`) and shared `get_shared_gemini_registry()` TTL cache (`backend/app/ai/gemini_registry.py`).
+- `HierarchicalDocument` & `SectionNode` (`backend/app/ingestion/doc_intelligence.py`) with multi-line PDF heading detection, equation/definition preservation, and `(source_id, content_hash)` caching.
+- `DocumentAnalysisService` (`backend/app/services/document_analysis_service.py`) with `POST /api/v1/learn/analyze-notes`, parallel `POST /api/v1/learn/analyze-sections` (`asyncio.gather` + `Semaphore(4)`), and single-call grounded `POST /api/v1/learn/quiz` with duplicate filtering.
+- Reproducible benchmark & quality evaluation suite (`backend/tests/test_quality_and_benchmark.py`, `docs/audits/stage5_3_ai_performance_benchmark.md`).
+
+### Fixed
+- Set `ThinkingConfig(thinking_budget=0)` and `max_output_tokens=4096` + markdown fence stripping in `GeminiAIProvider` so thinking models do not exhaust output tokens on internal thoughts.
+
 ## [Stage 5.4] - 2026-12-11
 ### Added
 - **ULR & Material Lifecycle API:** `ulr_summary` on `GET /api/v1/materials` & `GET /api/v1/materials/{source_id}`, `GET /api/v1/materials/{source_id}/ulr`, `DELETE /api/v1/materials/{source_id}`, and `GET /api/v1/ulr/concepts` (`backend/app/services/ulr_query.py`, `backend/app/api/routes/ulr.py`).
