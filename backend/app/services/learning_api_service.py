@@ -91,7 +91,7 @@ def resolve_ai_provider(settings: Settings, override: AIProvider | None = None) 
         )
     return GeminiAIProvider(
         api_key=settings.gemini_api_key.get_secret_value(),
-        default_model=settings.gemini_default_model,
+        preferred_model=settings.gemini_default_model,
         timeout_seconds=settings.gemini_timeout_seconds,
         max_retries=settings.gemini_max_retries,
     )

@@ -87,3 +87,16 @@ def test_shared_registry_caches_discovery_and_prioritizes_gemini_4() -> None:
     assert model1 == "models/gemini-4-hydrogen"
     assert model2 == "models/gemini-4-hydrogen"
     assert get_shared_gemini_registry(unique_key).is_fresh()
+
+
+def test_resolve_ai_provider_accepts_gemini_default_model() -> None:
+    from app.core.config import Settings
+    from app.services.learning_api_service import resolve_ai_provider
+
+    settings = Settings(
+        environment="testing",
+        gemini_api_key="test-key-resolve-provider",
+        gemini_default_model="models/gemini-4-hydrogen",
+    )
+    provider = resolve_ai_provider(settings)
+    assert isinstance(provider, GeminiAIProvider)
