@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -86,6 +88,23 @@ def _check_safety_or_empty(response: Any, operation: str) -> str:
             operation=operation,
         )
     return raw_text
+
+
+def _safe_json_loads(raw_text: str) -> Any:
+    """Parse JSON and repair unescaped LaTeX backslashes if needed."""
+    try:
+        return json.loads(raw_text)
+    except json.JSONDecodeError:
+        repaired = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw_text)
+        return json.loads(repaired)
+
+
+def _backoff_delay(reason: str, attempt: int) -> float:
+    """Exponential backoff with jitter; longer wait for 429 rate limits."""
+    jitter = random.uniform(0.05, 0.45)
+    if "429" in reason or "RATE_LIMIT" in reason:
+        return min(6.0, 1.5 * (2**attempt) + jitter)
+    return min(2.0, 0.35 * (2**attempt) + jitter)
 
 
 class GeminiAIProvider(AIProvider):
@@ -194,7 +213,7 @@ class GeminiAIProvider(AIProvider):
             if lines and lines[-1].strip() == "```":
                 lines = lines[:-1]
             raw_text = "\n".join(lines).strip()
-        parsed = json.loads(raw_text)
+        parsed = _safe_json_loads(raw_text)
         if not isinstance(parsed, dict):
             raise ProviderError(
                 f"Gemini returned non-object JSON for {operation}.",
@@ -264,7 +283,7 @@ class GeminiAIProvider(AIProvider):
                         fallback_reason = reason
                         break
                     if attempt < self._max_retries:
-                        time.sleep(0.1 * (attempt + 1))
+                        time.sleep(_backoff_delay(reason, attempt))
                         continue
                     fallback_reason = reason
                     break
@@ -337,7 +356,7 @@ class GeminiAIProvider(AIProvider):
                         fallback_reason = reason
                         break
                     if attempt < self._max_retries:
-                        await asyncio.sleep(0.1 * (attempt + 1))
+                        await asyncio.sleep(_backoff_delay(reason, attempt))
                         continue
                     fallback_reason = reason
                     break

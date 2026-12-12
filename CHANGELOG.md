@@ -1,5 +1,8 @@
 # CHANGELOG.md
 
+### Fixed
+- **Analyse Notes 502 / 429 Burst Resilience:** Staged `analyze_material_full()` into 2×2 concurrent calls (`Summary + Knowledge`, then `2×25` MCQ batches) with partial-cache reuse, added exponential backoff + jitter for `429 RATE_LIMIT` and LaTeX JSON backslash repair (`_safe_json_loads`) in `GeminiAIProvider`, and mapped rate-limit errors to HTTP `429` (`AI_RATE_LIMITED`).
+
 ## [AI Provider & Model Hub v2.0] - 2026-12-12
 ### Added
 - **Domain & Task Registry (`b7a3bd7`):** Provider-independent `NormalizedModel`, tri-state `ModelCapabilities`, `PricingInfo`, `NormalizedAIRequest`/`Response`, `StreamEvent`, `AIHubError` taxonomy, and `DEFAULT_TASK_REGISTRY` (10 tasks).

@@ -595,14 +595,36 @@ class DocumentAnalysisService:
             return list(payload.get("questions") or [])
 
         try:
-            summary_content, knowledge_content, batch1_raw, batch2_raw = await asyncio.gather(
-                _run_summary(),
-                _run_knowledge(),
-                _run_quiz_batch(1, 25),
-                _run_quiz_batch(2, 25),
+            # Stage 1: Summary + Knowledge concurrently (max 2 in-flight to prevent free-tier 429 burst)
+            async def _get_summary() -> dict[str, Any]:
+                return cached_sum.content if cached_sum is not None else await _run_summary()
+
+            async def _get_knowledge() -> dict[str, Any]:
+                return cached_know.content if cached_know is not None else await _run_knowledge()
+
+            summary_content, knowledge_content = await asyncio.gather(
+                _get_summary(),
+                _get_knowledge(),
             )
+
+            # Stage 2: Two parallel 25-MCQ batches
+            if cached_quiz is not None:
+                batch1_raw = list(cached_quiz.content.get("questions", []))
+                batch2_raw = []
+            else:
+                batch1_raw, batch2_raw = await asyncio.gather(
+                    _run_quiz_batch(1, 25),
+                    _run_quiz_batch(2, 25),
+                )
         except ProviderError as exc:
-            raise AppException(str(exc), error_code=exc.code or "AI_PROVIDER_ERROR", status_code=502) from exc
+            msg = str(exc)
+            if "429" in msg or "RATE_LIMIT" in msg.upper() or "RESOURCE_EXHAUSTED" in msg.upper():
+                raise AppException(
+                    "AI provider rate limit reached. Please wait a few seconds and try again, or connect your own API key in Settings -> AI & Models.",
+                    error_code="AI_RATE_LIMITED",
+                    status_code=429,
+                ) from exc
+            raise AppException(msg, error_code=exc.code or "AI_PROVIDER_ERROR", status_code=502) from exc
 
         # Deduplicate and normalize up to 50 curated MCQs with q_id / a_id / 4 options
         seen_prompts: set[str] = set()
