@@ -192,7 +192,12 @@ class DocumentAnalysisService:
                 perf=trace.to_dict(),
             )
 
-        provider = resolve_ai_provider(self._settings, self._provider_override)
+        provider = resolve_ai_provider(
+            self._settings,
+            self._provider_override,
+            session=self._session,
+            user_id=user_id,
+        )
         doc_context = hdoc.to_shared_context_dict(max_sections=12, max_chars_per_section=1200)
 
         try:
@@ -287,7 +292,12 @@ class DocumentAnalysisService:
                 perf=trace.to_dict(),
             )
 
-        provider = resolve_ai_provider(self._settings, self._provider_override)
+        provider = resolve_ai_provider(
+            self._settings,
+            self._provider_override,
+            session=self._session,
+            user_id=user_id,
+        )
         semaphore = asyncio.Semaphore(4)
 
         async def _analyze_one(sec: SectionNode) -> dict[str, Any]:
@@ -361,7 +371,12 @@ class DocumentAnalysisService:
         request_id: str | None = None,
     ) -> tuple[uuid.UUID, QuizArtifact, dict[str, Any]]:
         trace = PerformanceTrace(operation="generate_quiz", request_id=request_id)
-        provider = resolve_ai_provider(self._settings, self._provider_override)
+        provider = resolve_ai_provider(
+            self._settings,
+            self._provider_override,
+            session=self._session,
+            user_id=user_id,
+        )
 
         with trace.measure("db"):
             ulr_by_source = await load_user_ulr_documents(self._session, user_id=user_id, limit=50)
@@ -502,7 +517,12 @@ class DocumentAnalysisService:
                 "perf": trace.to_dict(),
             }
 
-        provider = resolve_ai_provider(self._settings, self._provider_override)
+        provider = resolve_ai_provider(
+            self._settings,
+            self._provider_override,
+            session=self._session,
+            user_id=user_id,
+        )
         doc_context = hdoc.to_shared_context_dict(max_sections=16, max_chars_per_section=1400)
 
         async def _run_summary() -> dict[str, Any]:

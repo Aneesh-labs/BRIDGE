@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import AIModelHubSection from '@/components/ai-hub/AIModelHubSection.vue'
 import { getApiBaseUrl } from '@/services/api'
 import { useAppStore } from '@/stores/app'
 
+const route = useRoute()
 const store = useAppStore()
 const apiBaseUrl = getApiBaseUrl()
+const settingsTab = ref<'account' | 'ai'>(route.query.tab === 'ai' ? 'ai' : 'account')
 
 async function refreshDiagnostics(): Promise<void> {
   await Promise.all([store.checkBackendHealth(), store.checkBackendReadiness()])
@@ -20,10 +24,35 @@ onMounted(() => {
     <header class="page-head">
       <p class="eyebrow">Workspace Configuration</p>
       <h1>Settings</h1>
-      <p class="lead">Inspect account status, API connectivity, and database readiness.</p>
+      <p class="lead">Manage your account, AI provider connections, model routing, and diagnostics.</p>
     </header>
 
-    <div class="settings-grid">
+    <div class="settings-top-tabs" role="tablist" aria-label="Settings sections">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="settingsTab === 'account'"
+        class="btn btn--sm"
+        :class="settingsTab === 'account' ? 'btn--primary' : 'btn--secondary'"
+        @click="settingsTab = 'account'"
+      >
+        Account &amp; Diagnostics
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="settingsTab === 'ai'"
+        class="btn btn--sm"
+        :class="settingsTab === 'ai' ? 'btn--primary' : 'btn--secondary'"
+        @click="settingsTab = 'ai'"
+      >
+        AI &amp; Models
+      </button>
+    </div>
+
+    <AIModelHubSection v-if="settingsTab === 'ai'" />
+
+    <div v-else class="settings-grid">
       <section class="card">
         <h2>Learner Account</h2>
         <div v-if="store.isAuthenticated && store.user" class="kv-list">
@@ -145,8 +174,10 @@ onMounted(() => {
   color: var(--color-text-muted);
 }
 
-.btn-row {
+.btn-row,
+.settings-top-tabs {
   display: flex;
   gap: var(--space-2);
+  flex-wrap: wrap;
 }
 </style>

@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..ai.gateway import AIGatewayService, GatewayAIProviderAdapter
 from ..ai.gemini_provider import GeminiAIProvider
 from ..bridge_language.errors import BLOLError, ProviderError
 from ..bridge_language.models import (
@@ -80,21 +81,37 @@ def _ulr_to_stored_material(source_id: str, owner_user_id: str, doc: ULRDocument
     )
 
 
-def resolve_ai_provider(settings: Settings, override: AIProvider | None = None) -> AIProvider:
+def resolve_ai_provider(
+    settings: Settings,
+    override: AIProvider | None = None,
+    *,
+    session: AsyncSession | None = None,
+    user_id: uuid.UUID | None = None,
+) -> AIProvider:
     if override is not None:
         return override
-    if settings.gemini_api_key is None or not settings.gemini_api_key.get_secret_value().strip():
+    bridge_managed: AIProvider | None = None
+    if settings.gemini_api_key is not None and settings.gemini_api_key.get_secret_value().strip():
+        bridge_managed = GeminiAIProvider(
+            api_key=settings.gemini_api_key.get_secret_value(),
+            preferred_model=settings.gemini_default_model,
+            timeout_seconds=settings.gemini_timeout_seconds,
+            max_retries=settings.gemini_max_retries,
+        )
+    if settings.byok_enabled and session is not None and user_id is not None:
+        return GatewayAIProviderAdapter(
+            gateway=AIGatewayService(settings=settings),
+            session=session,
+            user_id=user_id,
+            fallback_provider=bridge_managed,
+        )
+    if bridge_managed is None:
         raise AppException(
             "GEMINI_API_KEY is not configured on the backend.",
             error_code="AI_PROVIDER_NOT_CONFIGURED",
             status_code=503,
         )
-    return GeminiAIProvider(
-        api_key=settings.gemini_api_key.get_secret_value(),
-        preferred_model=settings.gemini_default_model,
-        timeout_seconds=settings.gemini_timeout_seconds,
-        max_retries=settings.gemini_max_retries,
-    )
+    return bridge_managed
 
 
 class LearningAPIService:
@@ -153,7 +170,12 @@ class LearningAPIService:
         query: str,
         source_ids: list[uuid.UUID] | None,
     ) -> tuple[uuid.UUID, Any, list[dict[str, Any]]]:
-        provider = resolve_ai_provider(self._settings, self._provider_override)
+        provider = resolve_ai_provider(
+            self._settings,
+            self._provider_override,
+            session=self._session,
+            user_id=user_id,
+        )
         ulr_docs, materials = await self._prepare_context(user_id=user_id, source_ids=source_ids)
 
         db_session = await self._sessions.create(
