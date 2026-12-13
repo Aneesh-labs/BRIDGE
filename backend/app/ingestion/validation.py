@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..core.exceptions import AppException
 
-DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MiB
 
 ALLOWED_FORMATS: dict[str, set[str]] = {
     ".pdf": {"application/pdf"},
@@ -22,6 +22,7 @@ ALLOWED_FORMATS: dict[str, set[str]] = {
     ".png": {"image/png"},
     ".jpg": {"image/jpeg"},
     ".jpeg": {"image/jpeg"},
+    ".webp": {"image/webp"},
 }
 
 
@@ -46,6 +47,8 @@ def _check_signature(ext: str, data: bytes) -> None:
         raise AppException("Invalid PNG file signature.", error_code="INVALID_FILE_SIGNATURE", status_code=400)
     if ext in {".jpg", ".jpeg"} and not data.startswith(b"\xff\xd8\xff"):
         raise AppException("Invalid JPEG file signature.", error_code="INVALID_FILE_SIGNATURE", status_code=400)
+    if ext == ".webp" and not (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        raise AppException("Invalid WEBP file signature.", error_code="INVALID_FILE_SIGNATURE", status_code=400)
     if ext in {".txt", ".md"}:
         try:
             data.decode("utf-8")
@@ -105,3 +108,27 @@ def validate_upload(
         checksum=checksum,
         storage_key=storage_key,
     )
+
+
+async def read_upload_with_limit(
+    upload: object,
+    *,
+    max_bytes: int,
+    chunk_size: int = 65536,
+) -> tuple[bytes, str]:
+    """Read an UploadFile incrementally, enforcing max_bytes and computing SHA-256."""
+    buf = bytearray()
+    hasher = hashlib.sha256()
+    while True:
+        chunk: bytes = await upload.read(chunk_size)  # type: ignore[attr-defined]
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > max_bytes:
+            raise AppException(
+                f"Uploaded file exceeds maximum allowed size of {max_bytes} bytes.",
+                error_code="FILE_TOO_LARGE",
+                status_code=413,
+            )
+        buf.extend(chunk)
+        hasher.update(chunk)
+    return bytes(buf), hasher.hexdigest()

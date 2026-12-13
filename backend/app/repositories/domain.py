@@ -295,8 +295,10 @@ class SourceRecordRepository:
         checksum: str,
         storage_reference: str,
         metadata: dict[str, Any] | None = None,
+        source_id: uuid.UUID | None = None,
     ) -> SourceRecord:
         rec = SourceRecord(
+            id=source_id or uuid.uuid4(),
             user_id=user_id,
             original_filename=original_filename,
             media_type=media_type,
@@ -308,6 +310,15 @@ class SourceRecordRepository:
         self._session.add(rec)
         await self._session.flush()
         return rec
+
+    async def get_user_storage_usage_bytes(self, user_id: uuid.UUID) -> int:
+        from sqlalchemy import func
+
+        stmt = select(func.coalesce(func.sum(SourceRecord.file_size), 0)).where(
+            SourceRecord.user_id == user_id
+        )
+        res = await self._session.execute(stmt)
+        return int(res.scalar_one() or 0)
 
     async def get_by_id_and_owner(
         self, source_id: uuid.UUID, *, user_id: uuid.UUID

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -16,13 +17,39 @@ from ...core.config import Settings
 from ...core.exceptions import AppException
 from ...db.session import get_db_session
 from ...ingestion.service import MaterialIngestionService
+from ...ingestion.validation import read_upload_with_limit
 from ...repositories.domain import LearningArtifactRepository, SourceRecordRepository
-from ...services.local_storage import LocalObjectStorage
 from ...services.ulr_query import load_user_ulr_documents, summarize_ulr_document
-# from ...storage import create_storage_provider  # Disabled until S3/R2 bucket is configured
+from ...storage import PostgresBlobStorageProvider, create_storage_provider
 from ..deps import get_app_settings, get_current_user_id
 
 router = APIRouter(prefix="/materials", tags=["materials"])
+
+_UPLOAD_SEM_CACHE: dict[int, asyncio.Semaphore] = {}
+_DOWNLOAD_SEM_CACHE: dict[int, asyncio.Semaphore] = {}
+
+
+def _get_upload_semaphore(limit: int) -> asyncio.Semaphore:
+    sem = _UPLOAD_SEM_CACHE.get(limit)
+    if sem is None:
+        sem = asyncio.Semaphore(limit)
+        _UPLOAD_SEM_CACHE[limit] = sem
+    return sem
+
+
+def _get_download_semaphore(limit: int) -> asyncio.Semaphore:
+    sem = _DOWNLOAD_SEM_CACHE.get(limit)
+    if sem is None:
+        sem = asyncio.Semaphore(limit)
+        _DOWNLOAD_SEM_CACHE[limit] = sem
+    return sem
+
+
+class StorageUsageResponse(BaseModel):
+    used_bytes: int
+    limit_bytes: int
+    remaining_bytes: int
+    max_upload_bytes: int
 
 
 class ULRSummaryResponse(BaseModel):
@@ -129,6 +156,22 @@ async def list_materials(
     return items
 
 
+@router.get("/storage-usage", response_model=StorageUsageResponse)
+async def get_storage_usage(
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> StorageUsageResponse:
+    used = await SourceRecordRepository(session).get_user_storage_usage_bytes(user_id)
+    limit = settings.max_user_storage_bytes
+    return StorageUsageResponse(
+        used_bytes=used,
+        limit_bytes=limit,
+        remaining_bytes=max(0, limit - used),
+        max_upload_bytes=settings.max_upload_bytes,
+    )
+
+
 @router.post("/upload", response_model=MaterialUploadResponse)
 async def upload_material(
     file: UploadFile = File(...),
@@ -136,16 +179,21 @@ async def upload_material(
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_app_settings),
 ) -> MaterialUploadResponse:
-    data = await file.read()
-    # storage = create_storage_provider(settings)
-    storage = LocalObjectStorage(Path(settings.local_storage_dir))
-    service = MaterialIngestionService(session=session, storage=storage)
-    outcome = await service.ingest(
-        user_id=user_id,
-        filename=file.filename or "upload.bin",
-        content_type=file.content_type or "application/octet-stream",
-        data=data,
-    )
+    async with _get_upload_semaphore(settings.upload_concurrency):
+        data, _ = await read_upload_with_limit(file, max_bytes=settings.max_upload_bytes)
+        storage = create_storage_provider(settings, session=session, user_id=user_id)
+        service = MaterialIngestionService(
+            session=session,
+            storage=storage,
+            max_upload_bytes=settings.max_upload_bytes,
+            max_user_storage_bytes=settings.max_user_storage_bytes,
+        )
+        outcome = await service.ingest(
+            user_id=user_id,
+            filename=file.filename or "upload.bin",
+            content_type=file.content_type or "application/octet-stream",
+            data=data,
+        )
     summary = ULRSummaryResponse(**summarize_ulr_document(outcome.ulr_document).to_dict())
     return MaterialUploadResponse(
         source_id=outcome.source_record.id,
@@ -220,13 +268,21 @@ async def download_material(
 ) -> Response:
     repo = SourceRecordRepository(session)
     rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
-    # storage = create_storage_provider(settings)
-    storage = LocalObjectStorage(Path(settings.local_storage_dir))
-    data = await storage.get_object(key=rec.storage_reference)
+    async with _get_download_semaphore(settings.download_concurrency):
+        storage = create_storage_provider(settings, session=session, user_id=user_id)
+        if isinstance(storage, PostgresBlobStorageProvider):
+            data = await storage.retrieve(
+                source_id=rec.id,
+                user_id=user_id,
+                expected_sha256=rec.checksum,
+            )
+        else:
+            data = await storage.get_object(key=rec.storage_reference)
+    safe_name = Path(rec.original_filename).name.replace('"', "").replace("\r", "").replace("\n", "") or "download.bin"
     return Response(
         content=data,
         media_type=rec.media_type,
-        headers={"Content-Disposition": f'attachment; filename="{rec.original_filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
     )
 
 
@@ -246,10 +302,12 @@ async def delete_material(
         artifacts_repo = LearningArtifactRepository(session)
         await artifacts_repo.delete_by_owner(pair[0].id, user_id=user_id)
 
-    # storage = create_storage_provider(settings)
-    storage = LocalObjectStorage(Path(settings.local_storage_dir))
+    storage = create_storage_provider(settings, session=session, user_id=user_id)
     try:
-        await storage.delete_object(key=rec.storage_reference)
+        if isinstance(storage, PostgresBlobStorageProvider):
+            await storage.delete(source_id=rec.id, user_id=user_id)
+        else:
+            await storage.delete_object(key=rec.storage_reference)
     except Exception:
         pass
 

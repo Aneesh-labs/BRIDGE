@@ -278,3 +278,91 @@ def test_postgres_blob_storage_provider_lifecycle_and_factory(tmp_path: Path) ->
     finally:
         engine.dispose()
 
+
+def test_ingestion_service_postgres_quota_and_streaming_limit(tmp_path: Path) -> None:
+    import asyncio
+    from io import BytesIO
+    from fastapi import UploadFile
+    from app.core.exceptions import AppException
+    from app.ingestion.service import MaterialIngestionService
+    from app.ingestion.validation import read_upload_with_limit, validate_upload
+    from app.storage import PostgresBlobStorageProvider
+
+    sf, engine = _make_sync_session_factory(tmp_path)
+    try:
+        uid = uuid.uuid4()
+        with sf() as sync_sess:
+            sync_sess.add(User(id=uid, email="quota@example.com", display_name="Quota"))
+            sync_sess.commit()
+
+            async_sess = _SyncToAsyncSessionAdapter(sync_sess)  # type: ignore[arg-type]
+
+            async def _run() -> None:
+                # 1. WEBP signature validation
+                webp_bytes = b"RIFF\x24\x00\x00\x00WEBPVP8 \x18\x00\x00\x00"
+                v_webp = validate_upload(
+                    filename="diagram.webp",
+                    content_type="image/webp",
+                    data=webp_bytes,
+                    user_id=uid,
+                )
+                assert v_webp.extension == ".webp"
+
+                with pytest.raises(AppException) as bad_webp:
+                    validate_upload(
+                        filename="bad.webp",
+                        content_type="image/webp",
+                        data=b"NOTWEBP",
+                        user_id=uid,
+                    )
+                assert bad_webp.value.error_code == "INVALID_FILE_SIGNATURE"
+
+                # 2. Streaming read limit (413)
+                big_file = UploadFile(filename="big.txt", file=BytesIO(b"A" * 500))
+                with pytest.raises(AppException) as exc_big:
+                    await read_upload_with_limit(big_file, max_bytes=100, chunk_size=32)
+                assert exc_big.value.status_code == 413
+                assert exc_big.value.error_code == "FILE_TOO_LARGE"
+
+                # 3. MaterialIngestionService + PostgresBlobStorageProvider + quota
+                provider = PostgresBlobStorageProvider(async_sess, user_id=uid)  # type: ignore[arg-type]
+                svc = MaterialIngestionService(
+                    session=async_sess,  # type: ignore[arg-type]
+                    storage=provider,
+                    max_upload_bytes=200,
+                    max_user_storage_bytes=120,
+                )
+                txt1 = b"Kinematics notes: v = u + at.\nAcceleration is constant."
+                outcome = await svc.ingest(
+                    user_id=uid,
+                    filename="kinematics.txt",
+                    content_type="text/plain",
+                    data=txt1,
+                )
+                await async_sess.commit()
+                assert outcome.source_record.storage_reference.startswith("postgres://sources/")
+
+                # Retrieve exact bytes from PostgreSQL
+                got = await provider.retrieve(
+                    source_id=outcome.source_record.id,
+                    user_id=uid,
+                    expected_sha256=outcome.source_record.checksum,
+                )
+                assert got == txt1
+
+                # Exceeding user quota (120 bytes) raises 413 STORAGE_QUOTA_EXCEEDED
+                txt2 = b"B" * 100
+                with pytest.raises(AppException) as exc_quota:
+                    await svc.ingest(
+                        user_id=uid,
+                        filename="second.txt",
+                        content_type="text/plain",
+                        data=txt2,
+                    )
+                assert exc_quota.value.status_code == 413
+                assert exc_quota.value.error_code == "STORAGE_QUOTA_EXCEEDED"
+
+            asyncio.run(_run())
+    finally:
+        engine.dispose()
+

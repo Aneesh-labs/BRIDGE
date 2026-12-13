@@ -7,9 +7,11 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.exceptions import AppException
 from ..db.models import LearningArtifact, SourceRecord
 from ..repositories.domain import LearningArtifactRepository, SourceRecordRepository
 from ..services.storage_service import ObjectStorageInterface
+from ..storage.postgres import SourceFileStorage, build_postgres_storage_key
 from ..ulr.builder import build_ulr_from_segments
 from ..ulr.schema import ULRDocument
 from ..ulr.validator import validate_ulr_document
@@ -37,11 +39,13 @@ class MaterialIngestionService:
         storage: ObjectStorageInterface,
         ocr_adapter: OCRAdapter | None = None,
         max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+        max_user_storage_bytes: int | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._ocr = ocr_adapter
         self._max_bytes = max_upload_bytes
+        self._max_user_bytes = max_user_storage_bytes
         self._sources = SourceRecordRepository(session)
         self._artifacts = LearningArtifactRepository(session)
 
@@ -61,29 +65,64 @@ class MaterialIngestionService:
             max_bytes=self._max_bytes,
         )
 
-        # Preserve original file bytes first; clean up if SourceRecord persistence fails
-        storage_ref = await self._storage.put_object(
-            key=validated.storage_key,
-            data=data,
-            content_type=validated.media_type,
-        )
-        try:
+        if self._max_user_bytes is not None:
+            used_bytes = await self._sources.get_user_storage_usage_bytes(user_id)
+            if used_bytes + validated.file_size > self._max_user_bytes:
+                raise AppException(
+                    f"Storage quota exceeded ({used_bytes + validated.file_size} > {self._max_user_bytes} bytes). Delete unused materials or contact support.",
+                    error_code="STORAGE_QUOTA_EXCEEDED",
+                    status_code=413,
+                )
+
+        if isinstance(self._storage, SourceFileStorage):
+            source_id = uuid.uuid4()
+            pg_key = build_postgres_storage_key(source_id, 1)
             source_rec = await self._sources.create(
+                source_id=source_id,
                 user_id=user_id,
                 original_filename=validated.original_filename,
                 media_type=validated.media_type,
                 file_size=validated.file_size,
                 checksum=validated.checksum,
-                storage_reference=validated.storage_key,
+                storage_reference=pg_key,
                 metadata={
                     "extension": validated.extension,
-                    "storage_provider": storage_ref.provider,
+                    "storage_provider": "postgres_bytea",
                     "document_version": 1,
                 },
             )
-        except Exception:
-            await self._storage.delete_object(key=validated.storage_key)
-            raise
+            await self._storage.save(
+                source_id=source_rec.id,
+                user_id=user_id,
+                content=data,
+                mime_type=validated.media_type,
+                content_version=1,
+                sha256=validated.checksum,
+            )
+        else:
+            # Preserve original file bytes first; clean up if SourceRecord persistence fails
+            storage_ref = await self._storage.put_object(
+                key=validated.storage_key,
+                data=data,
+                content_type=validated.media_type,
+            )
+            try:
+                source_rec = await self._sources.create(
+                    user_id=user_id,
+                    original_filename=validated.original_filename,
+                    media_type=validated.media_type,
+                    file_size=validated.file_size,
+                    checksum=validated.checksum,
+                    storage_reference=validated.storage_key,
+                    metadata={
+                        "extension": validated.extension,
+                        "storage_provider": storage_ref.provider,
+                        "document_version": 1,
+                    },
+                )
+            except Exception:
+                await self._storage.delete_object(key=validated.storage_key)
+                raise
 
         source_rec.processing_status = "processing"
         await self._session.flush()
