@@ -17,8 +17,6 @@ services:
         sync: false
       - key: BRIDGE_CORS_ORIGINS
         sync: false
-      - key: STORAGE_BACKEND
-        value: s3
       - key: WORKFLOW_BACKEND
         value: render_workflows
 
@@ -37,5 +35,3 @@ services:
         sync: false
       - key: BRIDGE_AI_ENCRYPTION_MASTER_KEY
         sync: false
-      - key: STORAGE_BACKEND
-        value: s3

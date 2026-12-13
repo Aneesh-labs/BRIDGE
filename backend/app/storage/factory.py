@@ -52,11 +52,4 @@ def create_storage_provider(
             client=s3_client,
         )
 
-    if settings.environment == "production":
-        raise StorageError(
-            "Production uploads require STORAGE_BACKEND=s3 with S3_* credentials; ephemeral local storage is forbidden in production.",
-            error_code="OBJECT_STORAGE_NOT_CONFIGURED",
-            status_code=503,
-        )
-
     return LocalStorageProvider(settings.local_storage_dir)

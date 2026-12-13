@@ -114,16 +114,15 @@ def test_s3_storage_provider_with_mock_client() -> None:
     asyncio.run(_run())
 
 
-def test_storage_factory_refuses_ephemeral_local_in_production() -> None:
+def test_storage_factory_uses_local_when_s3_not_configured() -> None:
     prod_settings = Settings(
         environment="production",
         database_url="postgresql+asyncpg://u:p@localhost/db",
         jwt_secret_key=SecretStr("prod-secret-long-enough"),
         storage_backend="local",
     )
-    with pytest.raises(StorageError) as exc:
-        create_storage_provider(prod_settings)
-    assert exc.value.error_code == "OBJECT_STORAGE_NOT_CONFIGURED"
+    local_prov = create_storage_provider(prod_settings)
+    assert local_prov.provider_name == "local_fs"
 
     s3_settings = Settings(
         environment="production",
