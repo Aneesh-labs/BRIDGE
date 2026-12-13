@@ -1,6 +1,6 @@
 # CURRENT_STAGE.md
 
-- **Active Stage:** BRIDGE 3.0 — Production Architecture Evolution (Phases 0–11 Implemented & Verified)
-- **Current Task:** Implemented provider-independent persistent S3/R2 & local object storage (`backend/app/storage/` + `scripts/migrate_local_storage_to_s3.py`), durable `analysis_jobs` & `analysis_job_steps` (`0004_add_analysis_jobs`), Render Workflows SDK & async dispatcher (`backend/app/workflows/`), full-coverage Map-Reduce chapter analysis (`backend/app/services/map_reduce_analysis.py`), unified AI Gateway routing (`resolve_ai_provider`), ULR knowledge/MCQ validator (`knowledge_validator.py`), Hybrid RRF retrieval (`BRIDGE_HYBRID_RETRIEVAL_ENABLED`), gold-standard eval benchmark (`eval_harness.py`), and async job progress/retry polling in `MaterialsView.vue`.
+- **Active Stage:** BRIDGE 3.0 — PostgreSQL File Storage & Durable Workflow Integration
+- **Current Task:** Replaced S3/R2/`boto3` object storage with durable Neon PostgreSQL `BYTEA` blob storage (`source_file_blobs`, Alembic `0005_add_source_file_blobs`), `PostgresBlobStorageProvider`, streaming upload size limits (`20 MiB`), per-user quotas (`100 MiB`), `/api/v1/materials/storage-usage`, SHA-256 & content-version verification in `MapReduceJobRunner`, updated `/api/v1/health/ready`, frontend error mappings, and non-destructive `scripts/migrate_local_files_to_postgres.py`.
 - **Immediate Next Steps:**
-  1. Push `main` to `origin` (`Aneesh-labs/aneeshbridge`) and `BRIDGE` (`Aneesh-labs/BRIDGE`), then redeploy Render & Vercel.
+  1. Push `main` to `origin` (`Aneesh-labs/aneeshbridge`) and `BRIDGE` (`Aneesh-labs/BRIDGE`), then run `alembic upgrade head` on production and redeploy Render & Vercel.

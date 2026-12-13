@@ -1,5 +1,14 @@
 # CHANGELOG.md
 
+## [BRIDGE 3.0 - PostgreSQL File Storage] - 2026-12-13
+### Added
+- **PostgreSQL BYTEA Blob Storage (`0005_add_source_file_blobs`):** Added `SourceFileBlob` ORM model (`content BYTEA` with `deferred=True`, unique `source_id`, `ON DELETE CASCADE`), `PostgresBlobStorageProvider`, `BRIDGE_FILE_STORAGE_BACKEND=postgres` (fail-closed in production), streaming upload size enforcement (`BRIDGE_MAX_UPLOAD_BYTES`, HTTP `413`), per-user storage quotas (`BRIDGE_MAX_USER_STORAGE_BYTES`), `GET /api/v1/materials/storage-usage`, and `scripts/migrate_local_files_to_postgres.py`.
+- **Workflow & Health Integration:** `MapReduceJobRunner` verifies `source_file_blobs` SHA-256 and `content_version` from PostgreSQL without touching any local filesystem; `/api/v1/health/ready` reports `file_storage`, `analysis_jobs`, and `ai_gateway` status.
+- **Frontend Error Mapping:** Added friendly messages for `FILE_TOO_LARGE`, `STORAGE_QUOTA_EXCEEDED`, `UNSUPPORTED_MEDIA_TYPE`, `INVALID_FILE_SIGNATURE`, `CHECKSUM_MISMATCH`, and `.webp` upload support.
+
+### Removed
+- Removed `backend/app/storage/s3.py`, `boto3` from `requirements.txt`, and `STORAGE_BACKEND=s3` / `S3_*` configuration.
+
 ## [BRIDGE 3.0 - Production Architecture Evolution] - 2026-12-13
 ### Added
 - **Persistent Object Storage (`146e51f`):** `backend/app/storage/` (`LocalStorageProvider`, `S3ObjectStorageProvider` via `boto3`, tenant-isolated object keys, production guard refusing ephemeral disk) + `GET /api/v1/materials/{source_id}/download` + dry-run-safe `scripts/migrate_local_storage_to_s3.py`.
