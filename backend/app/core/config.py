@@ -61,14 +61,7 @@ class Settings(BaseModel):
     max_user_storage_bytes: int = Field(default=100 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024 * 1024)
     upload_concurrency: int = Field(default=4, ge=1, le=64)
     download_concurrency: int = Field(default=8, ge=1, le=128)
-    storage_backend: Literal["local", "s3"] = "local"
     local_storage_dir: str = "local_storage"
-    s3_endpoint_url: str | None = None
-    s3_bucket: str | None = None
-    s3_region: str = "auto"
-    s3_access_key_id: SecretStr | None = None
-    s3_secret_access_key: SecretStr | None = None
-    s3_public_base_url: str | None = None
 
     # Durable Workflow & Retrieval flags (BRIDGE 3.0 Phases 2 & 6)
     workflow_backend: Literal["inline_async", "render_workflows"] = "inline_async"
@@ -197,22 +190,8 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         kwargs["upload_concurrency"] = int(v)
     if (v := get_val("BRIDGE_DOWNLOAD_CONCURRENCY")) is not None and v.strip():
         kwargs["download_concurrency"] = int(v)
-    if (v := get_val("STORAGE_BACKEND")) is not None and v.strip():
-        kwargs["storage_backend"] = v.strip().lower()
     if (v := get_val("LOCAL_STORAGE_DIR")) is not None and v.strip():
         kwargs["local_storage_dir"] = v.strip()
-    if (v := get_val("S3_ENDPOINT_URL")) is not None and v.strip():
-        kwargs["s3_endpoint_url"] = v.strip()
-    if (v := get_val("S3_BUCKET")) is not None and v.strip():
-        kwargs["s3_bucket"] = v.strip()
-    if (v := get_val("S3_REGION")) is not None and v.strip():
-        kwargs["s3_region"] = v.strip()
-    if (v := get_val("S3_ACCESS_KEY_ID")) is not None and v.strip():
-        kwargs["s3_access_key_id"] = SecretStr(v.strip())
-    if (v := get_val("S3_SECRET_ACCESS_KEY")) is not None and v.strip():
-        kwargs["s3_secret_access_key"] = SecretStr(v.strip())
-    if (v := get_val("S3_PUBLIC_BASE_URL")) is not None and v.strip():
-        kwargs["s3_public_base_url"] = v.strip()
     if (v := get_val("WORKFLOW_BACKEND")) is not None and v.strip():
         kwargs["workflow_backend"] = v.strip().lower()
     if (v := get_val("RENDER_API_KEY")) is not None and v.strip():

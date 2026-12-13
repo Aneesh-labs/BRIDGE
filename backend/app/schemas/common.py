@@ -27,5 +27,8 @@ class HealthResponse(BaseModel):
 class ReadinessResponse(BaseModel):
     status: str
     database: str
+    file_storage: str = "unknown"
+    analysis_jobs: str = "unknown"
+    ai_gateway: str = "unknown"
     detail: str
     timestamp: datetime

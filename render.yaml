@@ -17,6 +17,8 @@ services:
         sync: false
       - key: BRIDGE_CORS_ORIGINS
         sync: false
+      - key: BRIDGE_FILE_STORAGE_BACKEND
+        value: postgres
       - key: WORKFLOW_BACKEND
         value: render_workflows
 
@@ -35,3 +37,5 @@ services:
         sync: false
       - key: BRIDGE_AI_ENCRYPTION_MASTER_KEY
         sync: false
+      - key: BRIDGE_FILE_STORAGE_BACKEND
+        value: postgres
