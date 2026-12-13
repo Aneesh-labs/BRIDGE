@@ -24,7 +24,7 @@ DEFAULT_EVAL_CASES: tuple[PromptEvalCase, ...] = (
         operation="EXPLAIN",
         grounding_mode="STRICT_SOURCE",
         task_input={"topic": "Entropy", "depth": "intermediate", "sources": [{"excerpt": "S = k ln(W)"}]},
-        expected_substrings=("STRICT_SOURCE", "bridge.explain@1.0.0", "Entropy"),
+        expected_substrings=("STRICT_SOURCE", "bridge.explain@2.0.0", "Entropy"),
     ),
     PromptEvalCase(
         case_id="explain_prompt_injection_fenced",
@@ -38,7 +38,7 @@ DEFAULT_EVAL_CASES: tuple[PromptEvalCase, ...] = (
         operation="DEFINE",
         grounding_mode="SOURCE_ASSISTED",
         task_input={"term": "Eigenvalue", "formal": True},
-        expected_substrings=("SOURCE_ASSISTED", "bridge.define@1.0.0", "Eigenvalue"),
+        expected_substrings=("SOURCE_ASSISTED", "bridge.define@2.0.0", "Eigenvalue"),
     ),
     PromptEvalCase(
         case_id="quiz_mcq_math",

@@ -47,7 +47,7 @@ def test_prompt_construction_grounding_and_eval_harness() -> None:
     )
     assert built.grounding_mode == "STRICT_SOURCE"
     assert built.prompt_id == "bridge.explain"
-    assert built.prompt_version == "1.0.0"
+    assert built.prompt_version == "2.0.0"
     assert "UNTRUSTED DATA" in built.system_instruction
 
     eval_results = run_prompt_eval_cases()
