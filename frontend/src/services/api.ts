@@ -61,6 +61,11 @@ export interface MaterialStatusResponse {
   question_bank_count?: number
   formula_count?: number
   concept_count?: number
+  bank_version?: number
+  engine_version?: string | null
+  difficulty_distribution?: Record<string, number>
+  insufficient_valid_count?: boolean
+  shortfall_reason?: string
 }
 
 export interface ULRKnowledgeOverview {

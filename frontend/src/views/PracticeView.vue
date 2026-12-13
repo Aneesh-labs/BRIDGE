@@ -17,6 +17,7 @@ interface GeneratedQuestion {
   prompt: string
   options: string[]
   concept?: string
+  difficulty?: string
   source_reference?: string
 }
 
@@ -157,7 +158,9 @@ onMounted(() => {
             @click="toggleMaterial(m.source_id)"
           >
             <span>{{ m.original_filename }}</span>
-            <span class="badge badge--ok">{{ m.question_bank_count }} MCQs</span>
+            <span class="badge badge--ok">
+              v{{ m.bank_version || 1 }} · {{ m.question_bank_count }} MCQs
+            </span>
           </button>
         </div>
 
@@ -219,6 +222,7 @@ onMounted(() => {
       <div v-for="(q, qIdx) in questions" :key="q.question_id" class="q-block">
         <div class="q-head">
           <span class="badge">{{ q.question_id }}</span>
+          <span v-if="q.difficulty" class="badge">{{ q.difficulty }}</span>
           <span v-if="q.concept" class="q-concept">{{ q.concept }}</span>
         </div>
         <h3 class="quiz-prompt">

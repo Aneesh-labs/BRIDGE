@@ -249,8 +249,13 @@ onMounted(() => {
                 <span
                   class="badge"
                   :class="item.analyzed ? 'badge--ok' : 'badge--warn'"
+                  :title="item.shortfall_reason || undefined"
                 >
-                  {{ item.analyzed ? `Analyzed · ${item.question_bank_count || 50} MCQs` : 'Not Analyzed' }}
+                  {{
+                    item.analyzed
+                      ? `Analyzed · v${item.bank_version || 1} · ${item.question_bank_count ?? 0} MCQs`
+                      : 'Not Analyzed'
+                  }}
                 </span>
               </td>
               <td class="cell-actions">

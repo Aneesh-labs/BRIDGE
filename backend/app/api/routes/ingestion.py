@@ -85,6 +85,11 @@ class MaterialStatusResponse(BaseModel):
     question_bank_count: int = 0
     formula_count: int = 0
     concept_count: int = 0
+    bank_version: int = 1
+    engine_version: str | None = None
+    difficulty_distribution: dict[str, int] = Field(default_factory=dict)
+    insufficient_valid_count: bool = False
+    shortfall_reason: str = ""
 
 
 class MaterialULRResponse(BaseModel):
@@ -97,9 +102,9 @@ class MaterialULRResponse(BaseModel):
 
 async def _analysis_stats_by_source(
     session: AsyncSession, *, user_id: uuid.UUID
-) -> dict[str, dict[str, int | bool]]:
+) -> dict[str, dict[str, Any]]:
     arts = await LearningArtifactRepository(session).list_by_owner(user_id=user_id, limit=120)
-    stats: dict[str, dict[str, int | bool]] = {}
+    stats: dict[str, dict[str, Any]] = {}
     for art in arts:
         atype = getattr(art, "artifact_type", None)
         content = getattr(art, "content", None)
@@ -108,10 +113,31 @@ async def _analysis_stats_by_source(
         sid = str(content.get("source_id") or "")
         if not sid:
             continue
-        entry = stats.setdefault(sid, {"analyzed": False, "q": 0, "f": 0, "c": 0})
+        entry = stats.setdefault(
+            sid,
+            {
+                "analyzed": False,
+                "q": 0,
+                "f": 0,
+                "c": 0,
+                "bank_version": 1,
+                "engine_version": None,
+                "difficulty_distribution": {},
+                "insufficient_valid_count": False,
+                "shortfall_reason": "",
+            },
+        )
         if atype == "MaterialQuizBank":
             entry["analyzed"] = True
-            entry["q"] = max(int(entry["q"]), int(content.get("question_count") or len(content.get("questions") or [])))
+            bv = int(content.get("bank_version") or 1)
+            q_cnt = int(content.get("question_count") or len(content.get("questions") or []))
+            if bv >= int(entry["bank_version"]) and (q_cnt > 0 or int(entry["q"]) == 0):
+                entry["q"] = q_cnt
+                entry["bank_version"] = bv
+                entry["engine_version"] = content.get("engine_version")
+                entry["difficulty_distribution"] = dict(content.get("difficulty_distribution") or {})
+                entry["insufficient_valid_count"] = bool(content.get("insufficient_valid_count", False))
+                entry["shortfall_reason"] = str(content.get("shortfall_reason") or "")
         elif atype == "MaterialKnowledge":
             entry["analyzed"] = True
             entry["f"] = max(int(entry["f"]), len(content.get("formulas") or []))
@@ -151,6 +177,11 @@ async def list_materials(
                 question_bank_count=int(st.get("q", 0)),
                 formula_count=int(st.get("f", 0)),
                 concept_count=int(st.get("c", 0)),
+                bank_version=int(st.get("bank_version", 1)),
+                engine_version=st.get("engine_version"),
+                difficulty_distribution=dict(st.get("difficulty_distribution") or {}),
+                insufficient_valid_count=bool(st.get("insufficient_valid_count", False)),
+                shortfall_reason=str(st.get("shortfall_reason") or ""),
             )
         )
     return items
