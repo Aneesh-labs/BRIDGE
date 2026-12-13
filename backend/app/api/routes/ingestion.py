@@ -17,8 +17,9 @@ from ...core.exceptions import AppException
 from ...db.session import get_db_session
 from ...ingestion.service import MaterialIngestionService
 from ...repositories.domain import LearningArtifactRepository, SourceRecordRepository
+from ...services.local_storage import LocalObjectStorage
 from ...services.ulr_query import load_user_ulr_documents, summarize_ulr_document
-from ...storage import create_storage_provider
+# from ...storage import create_storage_provider  # Disabled until S3/R2 bucket is configured
 from ..deps import get_app_settings, get_current_user_id
 
 router = APIRouter(prefix="/materials", tags=["materials"])
@@ -136,7 +137,8 @@ async def upload_material(
     settings: Settings = Depends(get_app_settings),
 ) -> MaterialUploadResponse:
     data = await file.read()
-    storage = create_storage_provider(settings)
+    # storage = create_storage_provider(settings)
+    storage = LocalObjectStorage(Path(settings.local_storage_dir))
     service = MaterialIngestionService(session=session, storage=storage)
     outcome = await service.ingest(
         user_id=user_id,
@@ -218,7 +220,8 @@ async def download_material(
 ) -> Response:
     repo = SourceRecordRepository(session)
     rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
-    storage = create_storage_provider(settings)
+    # storage = create_storage_provider(settings)
+    storage = LocalObjectStorage(Path(settings.local_storage_dir))
     data = await storage.get_object(key=rec.storage_reference)
     return Response(
         content=data,
@@ -243,7 +246,8 @@ async def delete_material(
         artifacts_repo = LearningArtifactRepository(session)
         await artifacts_repo.delete_by_owner(pair[0].id, user_id=user_id)
 
-    storage = create_storage_provider(settings)
+    # storage = create_storage_provider(settings)
+    storage = LocalObjectStorage(Path(settings.local_storage_dir))
     try:
         await storage.delete_object(key=rec.storage_reference)
     except Exception:
