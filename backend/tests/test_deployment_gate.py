@@ -155,3 +155,64 @@ def test_token_budget_splits_batches_across_equations_and_tables() -> None:
     )
     batches = group_chunks_into_batches(secs, max_batch_chars=50000, max_batch_tokens=700)
     assert len(batches) >= 3
+
+
+def test_start_or_get_job_retries_existing_failed_job_instead_of_duplicate_insert(monkeypatch: Any) -> None:
+    from app.ulr.schema import ULRConcept, ULRDocument, ULRSourceReference
+    from app.workflows.job_service import AnalysisJobService
+
+    uid = uuid.uuid4()
+    sid = uuid.uuid4()
+    sref = ULRSourceReference(source_id=str(sid), filename="Ch1.pdf", page_number=1, segment_id="seg1")
+    ulr = ULRDocument(
+        source_id=str(sid),
+        concepts=[ULRConcept(id="c1", title="T", summary="Body", source_ref=sref, extraction_method="t")],
+    )
+    existing_job = SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=uid,
+        source_id=sid,
+        operation_type="analyze_notes",
+        status="DISPATCH_FAILED",
+        idempotency_key="idem-1",
+        retry_count=0,
+        cancellation_requested=False,
+    )
+    retried_called = {"ok": False}
+
+    class _FakeJobsRepo:
+        def __init__(self, _s: Any) -> None:
+            pass
+
+        async def get_by_idempotency(self, *, user_id: uuid.UUID, idempotency_key: str) -> Any:
+            return existing_job
+
+    class _FakeSourcesRepo:
+        def __init__(self, _s: Any) -> None:
+            pass
+
+        async def get_by_id_and_owner(self, source_id: uuid.UUID, *, user_id: uuid.UUID) -> Any:
+            return SimpleNamespace(id=source_id)
+
+    monkeypatch.setattr("app.workflows.job_service.AnalysisJobRepository", _FakeJobsRepo)
+    monkeypatch.setattr("app.workflows.job_service.SourceRecordRepository", _FakeSourcesRepo)
+
+    async def _fake_load(_s: Any, *, user_id: uuid.UUID, limit: int = 100) -> dict[str, Any]:
+        return {str(sid): (SimpleNamespace(id=uuid.uuid4()), ulr)}
+
+    monkeypatch.setattr("app.workflows.job_service.load_user_ulr_documents", _fake_load)
+
+    svc = AnalysisJobService(
+        session=SimpleNamespace(),  # type: ignore[arg-type]
+        session_factory=SimpleNamespace(),  # type: ignore[arg-type]
+        settings=Settings(environment="testing"),
+    )
+
+    async def _fake_retry(*, job_id: uuid.UUID, user_id: uuid.UUID, dispatch_immediately: bool = True) -> Any:
+        retried_called["ok"] = True
+        return existing_job
+
+    monkeypatch.setattr(svc, "retry_job", _fake_retry)
+    res = asyncio.run(svc.start_or_get_job(user_id=uid, source_id=sid, dispatch_immediately=False))
+    assert res is existing_job
+    assert retried_called["ok"] is True

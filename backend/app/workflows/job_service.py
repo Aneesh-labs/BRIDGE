@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..bridge_language.providers import AIProvider
@@ -66,29 +67,46 @@ class AnalysisJobService:
 
         if not force_regenerate:
             existing = await self._jobs.get_by_idempotency(user_id=user_id, idempotency_key=idem_key)
-            if existing is not None and existing.status in {
-                "QUEUED",
-                "DISPATCHING",
-                "RUNNING",
-                "PARTIAL",
-                "COMPLETED",
-            }:
-                return existing
+            if existing is not None:
+                if existing.status in {
+                    "QUEUED",
+                    "DISPATCHING",
+                    "RUNNING",
+                    "PAUSED",
+                    "SUSPENDED",
+                    "WAITING",
+                    "PARTIAL",
+                    "COMPLETED",
+                }:
+                    return existing
+                if existing.status in {"FAILED", "DISPATCH_FAILED", "CANCELLED"}:
+                    return await self.retry_job(
+                        job_id=existing.id,
+                        user_id=user_id,
+                        dispatch_immediately=dispatch_immediately,
+                    )
 
         batches = group_chunks_into_batches(hdoc.sections)
         manifest = build_coverage_manifest(hdoc)
-        job = await self._jobs.create_job(
-            user_id=user_id,
-            source_id=source_id,
-            operation_type=operation_type,
-            idempotency_key=idem_key,
-            source_content_hash=hdoc.content_hash,
-            workflow_version=PIPELINE_VERSION,
-            prompt_version=PROMPT_VERSION,
-            schema_version=SCHEMA_VERSION,
-            total_units=max(1, len(batches) + 3),
-            coverage_manifest=manifest,
-        )
+        try:
+            job = await self._jobs.create_job(
+                user_id=user_id,
+                source_id=source_id,
+                operation_type=operation_type,
+                idempotency_key=idem_key,
+                source_content_hash=hdoc.content_hash,
+                workflow_version=PIPELINE_VERSION,
+                prompt_version=PROMPT_VERSION,
+                schema_version=SCHEMA_VERSION,
+                total_units=max(1, len(batches) + 3),
+                coverage_manifest=manifest,
+            )
+        except IntegrityError:
+            await self._session.rollback()
+            existing = await self._jobs.get_by_idempotency(user_id=user_id, idempotency_key=idem_key)
+            if existing is not None:
+                return existing
+            raise
         self._jobs.transition(job, "DISPATCHING", stage="dispatching")
         await self._session.commit()
 
