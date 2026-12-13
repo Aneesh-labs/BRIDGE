@@ -120,6 +120,7 @@ class AnalysisJobService:
                 job_id=job.id,
                 source_id=source_id,
                 user_id=user_id,
+                source_content_hash=job.source_content_hash,
                 idempotency_key=job.idempotency_key,
             )
             if res.dispatched:
@@ -172,6 +173,7 @@ class AnalysisJobService:
                 job_id=job.id,
                 source_id=job.source_id,
                 user_id=user_id,
+                source_content_hash=job.source_content_hash,
                 idempotency_key=f"{job.idempotency_key}:r{job.retry_count}",
             )
             if res.dispatched:

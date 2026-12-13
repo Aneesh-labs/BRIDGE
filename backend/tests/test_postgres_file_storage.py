@@ -157,6 +157,9 @@ class _SyncToAsyncSessionAdapter:
     async def execute(self, statement: object):
         return self._s.execute(statement)
 
+    async def refresh(self, instance: object) -> None:
+        self._s.refresh(instance)
+
 
 def test_postgres_blob_storage_provider_lifecycle_and_factory(tmp_path: Path) -> None:
     import asyncio
@@ -361,6 +364,127 @@ def test_ingestion_service_postgres_quota_and_streaming_limit(tmp_path: Path) ->
                     )
                 assert exc_quota.value.status_code == 413
                 assert exc_quota.value.error_code == "STORAGE_QUOTA_EXCEEDED"
+
+            asyncio.run(_run())
+    finally:
+        engine.dispose()
+
+
+def test_workflow_map_reduce_postgres_blob_verification_and_replay(tmp_path: Path) -> None:
+    import asyncio
+    from contextlib import asynccontextmanager
+    from app.core.config import Settings
+    from app.db.models import AnalysisJob, SourceFileBlob
+    from app.services.map_reduce_analysis import MapReduceJobRunner
+    from app.ingestion.service import MaterialIngestionService
+    from app.storage import PostgresBlobStorageProvider
+    from app.bridge_language.providers import AIProvider
+
+    class _FakeProvider(AIProvider):
+        provider_name = "fake"
+
+        def generate_structured(self, *, operation, task_input, required_capabilities):
+            if operation == "CURATE_KNOWLEDGE":
+                return ({"formulas": [], "definitions": [], "concepts": []}, "fake-model")
+            if operation == "CURATE_SUMMARY":
+                return ({"title": "T", "central_idea": "C", "key_takeaways": ["k"], "sections": []}, "fake-model")
+            if operation == "CURATE_QUIZ_BATCH":
+                return ({"questions": []}, "fake-model")
+            return ({}, "fake-model")
+
+    sf, engine = _make_sync_session_factory(tmp_path)
+    try:
+        uid = uuid.uuid4()
+        with sf() as sync_sess:
+            sync_sess.add(User(id=uid, email="wf@example.com", display_name="WF"))
+            sync_sess.commit()
+
+            @asynccontextmanager
+            async def _fake_session_factory():
+                yield _SyncToAsyncSessionAdapter(sync_sess)
+
+            async def _run() -> None:
+                async_sess = _SyncToAsyncSessionAdapter(sync_sess)
+                provider = PostgresBlobStorageProvider(async_sess, user_id=uid)  # type: ignore[arg-type]
+                svc = MaterialIngestionService(session=async_sess, storage=provider)  # type: ignore[arg-type]
+                outcome = await svc.ingest(
+                    user_id=uid,
+                    filename="waves.txt",
+                    content_type="text/plain",
+                    data=b"Wave speed equals frequency times wavelength.",
+                )
+                job_ok = AnalysisJob(
+                    user_id=uid,
+                    source_id=outcome.source_record.id,
+                    operation_type="FULL_ANALYSIS",
+                    idempotency_key="k1",
+                    source_content_hash=outcome.source_record.checksum,
+                    workflow_version="3.0.0",
+                    prompt_version="2.0.0",
+                    schema_version="1.0.0",
+                    status="QUEUED",
+                    current_stage="queued",
+                )
+                sync_sess.add(job_ok)
+                sync_sess.commit()
+
+                settings = Settings(environment="development", file_storage_backend="postgres")
+                runner = MapReduceJobRunner(
+                    session_factory=_fake_session_factory,  # type: ignore[arg-type]
+                    settings=settings,
+                    provider_override=_FakeProvider(),
+                )
+                await runner.run_job(job_id=job_ok.id, user_id=uid)
+                refreshed = sync_sess.get(AnalysisJob, job_ok.id)
+                assert refreshed is not None
+                assert refreshed.status == "COMPLETED"
+
+                # Corrupt checksum -> must fail safely with CHECKSUM_MISMATCH
+                blob_row = sync_sess.execute(
+                    select(SourceFileBlob).where(SourceFileBlob.source_id == outcome.source_record.id)
+                ).scalar_one()
+                blob_row.sha256 = "0" * 64
+                job_bad = AnalysisJob(
+                    user_id=uid,
+                    source_id=outcome.source_record.id,
+                    operation_type="FULL_ANALYSIS",
+                    idempotency_key="k2",
+                    source_content_hash=outcome.source_record.checksum,
+                    workflow_version="3.0.0",
+                    prompt_version="2.0.0",
+                    schema_version="1.0.0",
+                    status="QUEUED",
+                    current_stage="queued",
+                )
+                sync_sess.add(job_bad)
+                sync_sess.commit()
+                await runner.run_job(job_id=job_bad.id, user_id=uid)
+                refreshed_bad = sync_sess.get(AnalysisJob, job_bad.id)
+                assert refreshed_bad is not None
+                assert refreshed_bad.status == "FAILED"
+                assert refreshed_bad.error_category == "CHECKSUM_MISMATCH"
+
+                # Missing blob -> must fail safely with STORAGE_OBJECT_NOT_FOUND
+                sync_sess.delete(blob_row)
+                job_missing = AnalysisJob(
+                    user_id=uid,
+                    source_id=outcome.source_record.id,
+                    operation_type="FULL_ANALYSIS",
+                    idempotency_key="k3",
+                    source_content_hash=outcome.source_record.checksum,
+                    workflow_version="3.0.0",
+                    prompt_version="2.0.0",
+                    schema_version="1.0.0",
+                    status="QUEUED",
+                    current_stage="queued",
+                )
+                sync_sess.add(job_missing)
+                sync_sess.commit()
+                await runner.run_job(job_id=job_missing.id, user_id=uid)
+                refreshed_missing = sync_sess.get(AnalysisJob, job_missing.id)
+                assert refreshed_missing is not None
+                assert refreshed_missing.status == "FAILED"
+                assert refreshed_missing.error_category == "STORAGE_OBJECT_NOT_FOUND"
 
             asyncio.run(_run())
     finally:

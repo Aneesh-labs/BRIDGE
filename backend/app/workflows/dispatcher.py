@@ -42,6 +42,7 @@ class WorkflowDispatcher:
         job_id: uuid.UUID,
         source_id: uuid.UUID | None = None,
         user_id: uuid.UUID,
+        source_content_hash: str | None = None,
         idempotency_key: str | None = None,
     ) -> WorkflowDispatchResult:
         if self._settings.environment == "production" and self._settings.workflow_backend != "render_workflows":
@@ -71,6 +72,7 @@ class WorkflowDispatcher:
                     "analysis_job_id": str(job_id),
                     "source_id": str(source_id) if source_id else "",
                     "user_id": str(user_id),
+                    **({"content_hash": source_content_hash} if source_content_hash else {}),
                 },
             }
             if idempotency_key:

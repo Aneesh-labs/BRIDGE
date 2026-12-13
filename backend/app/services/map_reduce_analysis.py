@@ -17,6 +17,8 @@ from ..core.perf import PerformanceTrace
 from ..ingestion.doc_intelligence import HierarchicalDocument, SectionNode, build_hierarchical_document
 from ..repositories.domain import LearningArtifactRepository, SourceRecordRepository
 from ..repositories.jobs import AnalysisJobRepository
+from ..storage.exceptions import StorageError
+from ..storage.postgres import PostgresBlobStorageProvider
 from .learning_api_service import resolve_ai_provider
 from .ulr_query import load_user_ulr_documents
 
@@ -256,6 +258,19 @@ def reduce_knowledge_outputs(batch_outputs: list[dict[str, Any]], *, filename: s
     }
 
 
+@dataclass(frozen=True)
+class SourceContentContext:
+    """Verified original source content loaded from PostgreSQL for workflow processing."""
+
+    source_id: uuid.UUID
+    user_id: uuid.UUID
+    filename: str
+    mime_type: str
+    content_bytes: bytes
+    sha256: str
+    content_version: int
+
+
 @dataclass
 class MapReduceJobRunner:
     """Runs durable, resumable Map-Reduce analysis against an AnalysisJob record."""
@@ -301,7 +316,42 @@ class MapReduceJobRunner:
 
             sources_repo = SourceRecordRepository(session)
             artifacts_repo = LearningArtifactRepository(session)
-            await sources_repo.get_by_id_and_owner(job.source_id, user_id=user_id)
+            source_rec = await sources_repo.get_by_id_and_owner(job.source_id, user_id=user_id)
+            expected_version = int((source_rec.metadata_json or {}).get("document_version") or 1)
+            expected_sha = job.source_content_hash or source_rec.checksum
+
+            # Retrieve & verify original file bytes from PostgreSQL (never local filesystem)
+            if (
+                source_rec.storage_reference.startswith("postgres://")
+                or self.settings.file_storage_backend == "postgres"
+            ):
+                blob_storage = PostgresBlobStorageProvider(session, user_id=user_id)
+                try:
+                    raw_bytes = await blob_storage.retrieve(
+                        source_id=source_rec.id,
+                        user_id=user_id,
+                        expected_sha256=expected_sha,
+                        expected_version=expected_version,
+                    )
+                    _source_ctx = SourceContentContext(
+                        source_id=source_rec.id,
+                        user_id=user_id,
+                        filename=source_rec.original_filename,
+                        mime_type=source_rec.media_type,
+                        content_bytes=raw_bytes,
+                        sha256=expected_sha,
+                        content_version=expected_version,
+                    )
+                except StorageError as exc:
+                    jobs_repo.transition(
+                        job,
+                        "FAILED",
+                        stage="loading_document",
+                        error_category=exc.error_code,
+                        safe_error_message=exc.message,
+                    )
+                    await session.commit()
+                    return
             ulr_map = await load_user_ulr_documents(session, user_id=user_id, limit=100)
             pair = ulr_map.get(str(job.source_id))
             if pair is None:
@@ -552,7 +602,6 @@ class MapReduceJobRunner:
                     "filename": hdoc.filename,
                     **summary_payload,
                 },
-                validation_status="valid",
                 source_references=[{"source_id": str(job.source_id), "filename": hdoc.filename}],
             )
             know_art = await artifacts_repo.create(
@@ -564,7 +613,6 @@ class MapReduceJobRunner:
                     "filename": hdoc.filename,
                     **reduced_knowledge,
                 },
-                validation_status="valid",
                 source_references=[{"source_id": str(job.source_id), "filename": hdoc.filename}],
             )
             quiz_art = await artifacts_repo.create(
@@ -577,7 +625,6 @@ class MapReduceJobRunner:
                     "question_count": len(quiz_questions),
                     "questions": quiz_questions,
                 },
-                validation_status="valid",
                 source_references=[{"source_id": str(job.source_id), "filename": hdoc.filename}],
             )
 
