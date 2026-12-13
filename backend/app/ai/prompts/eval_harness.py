@@ -68,3 +68,51 @@ def run_prompt_eval_cases(
         else:
             results.append((case.case_id, True, f"{built.prompt_id}@{built.prompt_version}"))
     return results
+
+
+@dataclass(frozen=True)
+class KnowledgeBenchmarkReport:
+    formula_precision: float
+    formula_recall: float
+    definition_coverage: float
+    mcq_validity_rate: float
+    provenance_rate: float
+
+
+def run_knowledge_extraction_benchmark(
+    *,
+    predicted_knowledge: dict[str, Any],
+    predicted_questions: list[dict[str, Any]],
+    expected_formula_names: set[str],
+    expected_definition_terms: set[str],
+) -> KnowledgeBenchmarkReport:
+    """Deterministic gold-standard evaluator for formula/definition coverage, MCQ validity, and provenance."""
+    pred_formulas = [f for f in (predicted_knowledge.get("formulas") or []) if isinstance(f, dict)]
+    pred_f_names = {str(f.get("name") or "").strip().lower() for f in pred_formulas if str(f.get("name") or "").strip()}
+    exp_f = {n.strip().lower() for n in expected_formula_names if n.strip()}
+    tp_f = len(pred_f_names & exp_f)
+    f_prec = tp_f / max(1, len(pred_f_names))
+    f_rec = tp_f / max(1, len(exp_f))
+
+    pred_defs = [d for d in (predicted_knowledge.get("definitions") or []) if isinstance(d, dict)]
+    pred_d_terms = {str(d.get("term") or "").strip().lower() for d in pred_defs if str(d.get("term") or "").strip()}
+    exp_d = {t.strip().lower() for t in expected_definition_terms if t.strip()}
+    def_cov = len(pred_d_terms & exp_d) / max(1, len(exp_d))
+
+    valid_mcqs = 0
+    with_prov = 0
+    for q in predicted_questions:
+        opts = q.get("options") or []
+        ans = q.get("correct_answer")
+        if len(opts) == 4 and ans in opts and q.get("prompt"):
+            valid_mcqs += 1
+        if str(q.get("source_reference") or q.get("source_ref") or "").strip():
+            with_prov += 1
+    total_q = max(1, len(predicted_questions))
+    return KnowledgeBenchmarkReport(
+        formula_precision=round(f_prec, 4),
+        formula_recall=round(f_rec, 4),
+        definition_coverage=round(def_cov, 4),
+        mcq_validity_rate=round(valid_mcqs / total_q, 4),
+        provenance_rate=round(with_prov / total_q, 4),
+    )

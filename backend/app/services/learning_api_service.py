@@ -98,7 +98,7 @@ def resolve_ai_provider(
             timeout_seconds=settings.gemini_timeout_seconds,
             max_retries=settings.gemini_max_retries,
         )
-    if settings.byok_enabled and session is not None and user_id is not None:
+    if session is not None and user_id is not None:
         return GatewayAIProviderAdapter(
             gateway=AIGatewayService(settings=settings),
             session=session,

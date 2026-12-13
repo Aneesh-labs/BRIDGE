@@ -36,8 +36,20 @@ def _keyword_score(query_tokens: set[str], text: str) -> int:
     return sum(1 for tok in query_tokens if tok in lower)
 
 
+def _rrf_fuse(rank_lists: list[list[str]], *, k: int = 60) -> dict[str, float]:
+    """Reciprocal Rank Fusion across heterogeneous retrieval signals."""
+    scores: dict[str, float] = {}
+    for ranked in rank_lists:
+        for rank, item_id in enumerate(ranked, start=1):
+            scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+    return scores
+
+
 class ContextRetrievalService:
-    """Retrieves bounded, ownership-scoped context from ULR documents."""
+    """Retrieves bounded, ownership-scoped context from ULR documents (token or hybrid RRF)."""
+
+    def __init__(self, *, hybrid_enabled: bool = False) -> None:
+        self._hybrid_enabled = hybrid_enabled
 
     def retrieve(
         self,
@@ -83,7 +95,23 @@ class ContextRetrievalService:
                         )
                     )
 
-        candidates.sort(key=lambda c: (-c.score, c.item_id))
+        if self._hybrid_enabled and candidates and tokens:
+            kw_rank = [c.item_id for c in sorted(candidates, key=lambda c: (-c.score, c.item_id))]
+            # Secondary structural/phrase signal prioritizing definitions, equations, and exact substring matches
+            q_lower = query.strip().lower()
+            struct_sorted = sorted(
+                candidates,
+                key=lambda c: (
+                    -(2 if q_lower and q_lower in c.text.lower() else 0)
+                    - (1 if c.kind in {"definition", "equation"} else 0),
+                    -c.score,
+                    c.item_id,
+                ),
+            )
+            rrf = _rrf_fuse([kw_rank, [c.item_id for c in struct_sorted]])
+            candidates.sort(key=lambda c: (-rrf.get(c.item_id, 0.0), c.item_id))
+        else:
+            candidates.sort(key=lambda c: (-c.score, c.item_id))
         selected: list[RetrievedContextItem] = []
         used_sources: list[str] = []
         total_chars = 0
