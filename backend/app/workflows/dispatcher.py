@@ -40,6 +40,7 @@ class WorkflowDispatcher:
         self,
         *,
         job_id: uuid.UUID,
+        source_id: uuid.UUID | None = None,
         user_id: uuid.UUID,
         idempotency_key: str | None = None,
     ) -> WorkflowDispatchResult:
@@ -57,16 +58,21 @@ class WorkflowDispatcher:
                     dispatched=False,
                     message="RENDER_API_KEY and RENDER_WORKFLOW_SLUG are required for render_workflows.",
                 )
-            url = (
-                f"https://api.render.com/v1/workflows/{self._settings.render_workflow_slug}/runs"
-                if "/" in self._settings.render_workflow_slug
-                else f"https://api.render.com/v1/workflows/{self._settings.render_workflow_slug}/bridge_analysis_flow/runs"
-            )
+            slug = self._settings.render_workflow_slug
+            flow_id = slug if "/" in slug else f"{slug}/bridge_analysis_flow"
+            url = "https://api.render.com/v1/flow-runs"
             headers = {
                 "Authorization": f"Bearer {self._settings.render_api_key.get_secret_value()}",
                 "Content-Type": "application/json",
             }
-            payload: dict[str, Any] = {"input": {"job_id": str(job_id), "user_id": str(user_id)}}
+            payload: dict[str, Any] = {
+                "flow": flow_id,
+                "input": {
+                    "analysis_job_id": str(job_id),
+                    "source_id": str(source_id) if source_id else "",
+                    "user_id": str(user_id),
+                },
+            }
             if idempotency_key:
                 payload["idempotencyKey"] = idempotency_key
             async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
@@ -109,23 +115,25 @@ class WorkflowDispatcher:
         )
 
     async def get_run_status(self, workflow_run_id: str) -> str:
-        """Query Render Workflows API for the actual run status; returns 'unknown' if unavailable."""
+        """Query Render GET /v1/flow-runs/{flowRunId}; distinguishes transient errors from 404."""
         if (
             self._settings.workflow_backend != "render_workflows"
             or not self._settings.render_api_key
-            or not self._settings.render_workflow_slug
             or not workflow_run_id
         ):
             return "unknown"
-        slug = self._settings.render_workflow_slug.split("/", 1)[0]
-        url = f"https://api.render.com/v1/workflows/{slug}/runs/{workflow_run_id}"
+        url = f"https://api.render.com/v1/flow-runs/{workflow_run_id}"
         headers = {"Authorization": f"Bearer {self._settings.render_api_key.get_secret_value()}"}
         try:
             async with httpx.AsyncClient(timeout=10.0, transport=self._http_transport) as client:
                 resp = await client.get(url, headers=headers)
+            if resp.status_code == 404:
+                return "not_found"
+            if resp.status_code in (429, 500, 502, 503, 504):
+                return "transient_error"
             if resp.status_code != 200:
                 return "unknown"
             body = resp.json() if resp.content else {}
             return str(body.get("status") or "unknown").lower()
         except Exception:
-            return "unknown"
+            return "transient_error"

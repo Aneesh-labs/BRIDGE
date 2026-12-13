@@ -100,6 +100,7 @@ class AnalysisJobService:
             )
             res = await dispatcher.dispatch_analysis_job(
                 job_id=job.id,
+                source_id=source_id,
                 user_id=user_id,
                 idempotency_key=job.idempotency_key,
             )
@@ -151,6 +152,7 @@ class AnalysisJobService:
             await self._session.commit()
             res = await dispatcher.dispatch_analysis_job(
                 job_id=job.id,
+                source_id=job.source_id,
                 user_id=user_id,
                 idempotency_key=f"{job.idempotency_key}:r{job.retry_count}",
             )

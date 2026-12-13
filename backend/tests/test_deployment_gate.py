@@ -26,7 +26,7 @@ def test_render_dispatch_uses_body_idempotency_key_and_flow_slug() -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             captured["url"] = str(request.url)
             captured["body"] = json.loads(request.content)
-            return httpx.Response(201, json={"id": "rw-run-777"})
+            return httpx.Response(202, json={"id": "rw-run-777"})
 
         settings = Settings(
             environment="production",
@@ -41,13 +41,17 @@ def test_render_dispatch_uses_body_idempotency_key_and_flow_slug() -> None:
             session_factory=SimpleNamespace(),  # type: ignore[arg-type]
             http_transport=httpx.MockTransport(handler),
         )
+        sid = uuid.uuid4()
         res = await dispatcher.dispatch_analysis_job(
             job_id=uuid.uuid4(),
+            source_id=sid,
             user_id=uuid.uuid4(),
             idempotency_key="idem-24h-key",
         )
         assert res.dispatched is True
-        assert captured["url"].endswith("/workflows/bridge-workflows/bridge_analysis_flow/runs")
+        assert captured["url"] == "https://api.render.com/v1/flow-runs"
+        assert captured["body"]["flow"] == "bridge-workflows/bridge_analysis_flow"
+        assert captured["body"]["input"]["source_id"] == str(sid)
         assert captured["body"]["idempotencyKey"] == "idem-24h-key"
 
     asyncio.run(_run())
@@ -74,10 +78,15 @@ def test_reconcile_stale_jobs_respects_remote_render_run_status() -> None:
             )
 
         jobs = [
-            _mk_job("run-active"),
-            _mk_job("run-done"),
-            _mk_job("run-fail"),
-            _mk_job("run-cancel"),
+            _mk_job("run-pending"),
+            _mk_job("run-running"),
+            _mk_job("run-succeeded"),
+            _mk_job("run-failed"),
+            _mk_job("run-canceled"),
+            _mk_job("run-paused"),
+            _mk_job("run-suspended"),
+            _mk_job("run-sleeping"),
+            _mk_job("run-503"),
             _mk_job(None),
         ]
 
@@ -90,20 +99,40 @@ def test_reconcile_stale_jobs_respects_remote_render_run_status() -> None:
 
         async def _lookup(run_id: str) -> str:
             return {
-                "run-active": "running",
-                "run-done": "completed",
-                "run-fail": "failed",
-                "run-cancel": "canceled",
-            }.get(run_id, "unknown")
+                "run-pending": "pending",
+                "run-running": "running",
+                "run-succeeded": "succeeded",
+                "run-failed": "failed",
+                "run-canceled": "canceled",
+                "run-paused": "paused",
+                "run-suspended": "suspended",
+                "run-sleeping": "sleeping",
+                "run-503": "transient_error",
+            }.get(run_id, "not_found")
 
         repo = AnalysisJobRepository(_FakeSession())  # type: ignore[arg-type]
         counts = await repo.recover_stale_jobs(stale_before=now, run_status_lookup=_lookup)
-        assert counts == {"active": 1, "completed": 1, "failed": 1, "cancelled": 1, "dispatch_failed": 1}
-        assert jobs[0].status == "RUNNING"
-        assert jobs[1].status == "COMPLETED"
-        assert jobs[2].status == "FAILED"
-        assert jobs[3].status == "CANCELLED"
-        assert jobs[4].status == "DISPATCH_FAILED"
+        assert counts == {
+            "queued": 1,
+            "active": 1,
+            "waiting": 3,
+            "completed": 1,
+            "failed": 1,
+            "cancelled": 1,
+            "transient_error": 1,
+            "dispatch_failed": 1,
+        }
+        assert jobs[0].status == "QUEUED"
+        assert jobs[0].updated_at == old  # heartbeat NOT refreshed for pending
+        assert jobs[1].status == "RUNNING"
+        assert jobs[2].status == "COMPLETED"
+        assert jobs[3].status == "FAILED"
+        assert jobs[4].status == "CANCELLED"
+        assert jobs[5].status == "PAUSED"
+        assert jobs[6].status == "SUSPENDED"
+        assert jobs[7].status == "WAITING"
+        assert jobs[8].status == "RUNNING"  # 503 transient error does NOT fail job
+        assert jobs[9].status == "DISPATCH_FAILED"
 
     asyncio.run(_run())
 

@@ -14,10 +14,13 @@ from ..core.exceptions import AppException
 from ..db.models import AnalysisJob, AnalysisJobStep
 
 VALID_JOB_TRANSITIONS: dict[str, set[str]] = {
-    "QUEUED": {"DISPATCHING", "RUNNING", "CANCELLED", "FAILED", "DISPATCH_FAILED"},
-    "DISPATCHING": {"RUNNING", "RETRYING", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
+    "QUEUED": {"DISPATCHING", "RUNNING", "PAUSED", "SUSPENDED", "WAITING", "CANCELLED", "FAILED", "DISPATCH_FAILED"},
+    "DISPATCHING": {"QUEUED", "RUNNING", "RETRYING", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
     "DISPATCH_FAILED": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING", "CANCELLED"},
-    "RUNNING": {"PARTIAL", "RETRYING", "COMPLETED", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
+    "RUNNING": {"QUEUED", "PARTIAL", "RETRYING", "PAUSED", "SUSPENDED", "WAITING", "COMPLETED", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
+    "PAUSED": {"RUNNING", "COMPLETED", "FAILED", "CANCELLED"},
+    "SUSPENDED": {"RUNNING", "COMPLETED", "FAILED", "CANCELLED"},
+    "WAITING": {"RUNNING", "COMPLETED", "FAILED", "CANCELLED"},
     "PARTIAL": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING", "COMPLETED", "FAILED"},
     "RETRYING": {"RUNNING", "PARTIAL", "COMPLETED", "FAILED", "CANCELLED"},
     "FAILED": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING"},
@@ -180,26 +183,47 @@ class AnalysisJobRepository:
         stale_before: datetime,
         run_status_lookup: Any | None = None,
     ) -> dict[str, int]:
-        """Reconcile stale DISPATCHING/RUNNING jobs against actual workflow run status."""
+        """Reconcile stale DISPATCHING/RUNNING jobs against Render GET /v1/flow-runs/{id}."""
         stmt = select(AnalysisJob).where(
             AnalysisJob.status.in_(("DISPATCHING", "RUNNING")),
             AnalysisJob.updated_at < stale_before,
         )
         stale = list((await self._session.execute(stmt)).scalars().all())
-        counts = {"active": 0, "completed": 0, "failed": 0, "cancelled": 0, "dispatch_failed": 0}
+        counts = {
+            "queued": 0,
+            "active": 0,
+            "waiting": 0,
+            "completed": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "transient_error": 0,
+            "dispatch_failed": 0,
+        }
         for job in stale:
             remote_status = (
                 await run_status_lookup(job.workflow_run_id)
                 if (run_status_lookup is not None and job.workflow_run_id)
                 else "unknown"
             )
-            if remote_status in {"running", "queued", "pending", "in_progress"}:
-                job.updated_at = _utcnow()
+            if remote_status == "pending":
+                # Do NOT refresh execution heartbeat for pending; map to QUEUED
+                self.transition(job, "QUEUED", stage="queued")
+                counts["queued"] += 1
+            elif remote_status == "running":
                 counts["active"] += 1
-            elif remote_status in {"completed", "succeeded"}:
+            elif remote_status == "paused":
+                self.transition(job, "PAUSED", stage=job.current_stage)
+                counts["waiting"] += 1
+            elif remote_status == "suspended":
+                self.transition(job, "SUSPENDED", stage=job.current_stage)
+                counts["waiting"] += 1
+            elif remote_status == "sleeping":
+                self.transition(job, "WAITING", stage=job.current_stage)
+                counts["waiting"] += 1
+            elif remote_status == "succeeded":
                 self.transition(job, "COMPLETED", stage="completed")
                 counts["completed"] += 1
-            elif remote_status in {"failed", "error"}:
+            elif remote_status == "failed":
                 self.transition(
                     job,
                     "FAILED",
@@ -208,10 +232,14 @@ class AnalysisJobRepository:
                     safe_error_message="Workflow run failed remotely. You can retry safely.",
                 )
                 counts["failed"] += 1
-            elif remote_status in {"canceled", "cancelled"}:
+            elif remote_status == "canceled":
                 self.transition(job, "CANCELLED", stage="cancelled")
                 counts["cancelled"] += 1
+            elif remote_status == "transient_error":
+                # Temporary Render API 503/429 must NOT become a terminal failure
+                counts["transient_error"] += 1
             else:
+                # 404 not_found or missing workflow_run_id
                 self.transition(
                     job,
                     "DISPATCH_FAILED",
