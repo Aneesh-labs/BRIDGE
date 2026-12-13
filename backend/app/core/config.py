@@ -55,6 +55,22 @@ class Settings(BaseModel):
     ai_request_timeout_seconds: float = Field(default=45.0, gt=0.0, le=300.0)
     ai_max_concurrent_requests: int = Field(default=12, ge=1, le=200)
 
+    # Persistent Object Storage configuration (BRIDGE 3.0 Phase 1)
+    storage_backend: Literal["local", "s3"] = "local"
+    local_storage_dir: str = "local_storage"
+    s3_endpoint_url: str | None = None
+    s3_bucket: str | None = None
+    s3_region: str = "auto"
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_public_base_url: str | None = None
+
+    # Durable Workflow & Retrieval flags (BRIDGE 3.0 Phases 2 & 6)
+    workflow_backend: Literal["inline_async", "render_workflows"] = "inline_async"
+    render_api_key: SecretStr | None = None
+    render_workflow_slug: str | None = None
+    hybrid_retrieval_enabled: bool = False
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _normalize_database_url(cls, v: str | None) -> str | None:
@@ -163,6 +179,30 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         kwargs["ai_request_timeout_seconds"] = float(v)
     if (v := get_val("BRIDGE_AI_MAX_CONCURRENT_REQUESTS")) is not None:
         kwargs["ai_max_concurrent_requests"] = int(v)
+    if (v := get_val("STORAGE_BACKEND")) is not None and v.strip():
+        kwargs["storage_backend"] = v.strip().lower()
+    if (v := get_val("LOCAL_STORAGE_DIR")) is not None and v.strip():
+        kwargs["local_storage_dir"] = v.strip()
+    if (v := get_val("S3_ENDPOINT_URL")) is not None and v.strip():
+        kwargs["s3_endpoint_url"] = v.strip()
+    if (v := get_val("S3_BUCKET")) is not None and v.strip():
+        kwargs["s3_bucket"] = v.strip()
+    if (v := get_val("S3_REGION")) is not None and v.strip():
+        kwargs["s3_region"] = v.strip()
+    if (v := get_val("S3_ACCESS_KEY_ID")) is not None and v.strip():
+        kwargs["s3_access_key_id"] = SecretStr(v.strip())
+    if (v := get_val("S3_SECRET_ACCESS_KEY")) is not None and v.strip():
+        kwargs["s3_secret_access_key"] = SecretStr(v.strip())
+    if (v := get_val("S3_PUBLIC_BASE_URL")) is not None and v.strip():
+        kwargs["s3_public_base_url"] = v.strip()
+    if (v := get_val("WORKFLOW_BACKEND")) is not None and v.strip():
+        kwargs["workflow_backend"] = v.strip().lower()
+    if (v := get_val("RENDER_API_KEY")) is not None and v.strip():
+        kwargs["render_api_key"] = SecretStr(v.strip())
+    if (v := get_val("RENDER_WORKFLOW_SLUG")) is not None and v.strip():
+        kwargs["render_workflow_slug"] = v.strip()
+    if (v := get_val("BRIDGE_HYBRID_RETRIEVAL_ENABLED")) is not None:
+        kwargs["hybrid_retrieval_enabled"] = _parse_bool(v, False)
 
     return Settings(**kwargs)
 

@@ -62,7 +62,7 @@ class MaterialIngestionService:
         )
 
         # Preserve original file bytes first; clean up if SourceRecord persistence fails
-        await self._storage.put_object(
+        storage_ref = await self._storage.put_object(
             key=validated.storage_key,
             data=data,
             content_type=validated.media_type,
@@ -75,7 +75,11 @@ class MaterialIngestionService:
                 file_size=validated.file_size,
                 checksum=validated.checksum,
                 storage_reference=validated.storage_key,
-                metadata={"extension": validated.extension},
+                metadata={
+                    "extension": validated.extension,
+                    "storage_provider": storage_ref.provider,
+                    "document_version": 1,
+                },
             )
         except Exception:
             await self._storage.delete_object(key=validated.storage_key)

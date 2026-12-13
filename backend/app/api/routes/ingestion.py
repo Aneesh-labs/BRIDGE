@@ -8,16 +8,18 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.config import Settings
 from ...core.exceptions import AppException
 from ...db.session import get_db_session
 from ...ingestion.service import MaterialIngestionService
 from ...repositories.domain import LearningArtifactRepository, SourceRecordRepository
-from ...services.local_storage import LocalObjectStorage
 from ...services.ulr_query import load_user_ulr_documents, summarize_ulr_document
-from ..deps import get_current_user_id
+from ...storage import create_storage_provider
+from ..deps import get_app_settings, get_current_user_id
 
 router = APIRouter(prefix="/materials", tags=["materials"])
 
@@ -131,9 +133,10 @@ async def upload_material(
     file: UploadFile = File(...),
     user_id: uuid.UUID = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> MaterialUploadResponse:
     data = await file.read()
-    storage = LocalObjectStorage(Path("local_storage"))
+    storage = create_storage_provider(settings)
     service = MaterialIngestionService(session=session, storage=storage)
     outcome = await service.ingest(
         user_id=user_id,
@@ -206,11 +209,30 @@ async def get_material_ulr(
     )
 
 
+@router.get("/{source_id}/download")
+async def download_material(
+    source_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> Response:
+    repo = SourceRecordRepository(session)
+    rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
+    storage = create_storage_provider(settings)
+    data = await storage.get_object(key=rec.storage_reference)
+    return Response(
+        content=data,
+        media_type=rec.media_type,
+        headers={"Content-Disposition": f'attachment; filename="{rec.original_filename}"'},
+    )
+
+
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_material(
     source_id: uuid.UUID,
     user_id: uuid.UUID = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> None:
     repo = SourceRecordRepository(session)
     rec = await repo.get_by_id_and_owner(source_id, user_id=user_id)
@@ -221,7 +243,7 @@ async def delete_material(
         artifacts_repo = LearningArtifactRepository(session)
         await artifacts_repo.delete_by_owner(pair[0].id, user_id=user_id)
 
-    storage = LocalObjectStorage(Path("local_storage"))
+    storage = create_storage_provider(settings)
     try:
         await storage.delete_object(key=rec.storage_reference)
     except Exception:
