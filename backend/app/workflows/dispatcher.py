@@ -57,14 +57,18 @@ class WorkflowDispatcher:
                     dispatched=False,
                     message="RENDER_API_KEY and RENDER_WORKFLOW_SLUG are required for render_workflows.",
                 )
-            url = f"https://api.render.com/v1/workflows/{self._settings.render_workflow_slug}/runs"
+            url = (
+                f"https://api.render.com/v1/workflows/{self._settings.render_workflow_slug}/runs"
+                if "/" in self._settings.render_workflow_slug
+                else f"https://api.render.com/v1/workflows/{self._settings.render_workflow_slug}/bridge_analysis_flow/runs"
+            )
             headers = {
                 "Authorization": f"Bearer {self._settings.render_api_key.get_secret_value()}",
                 "Content-Type": "application/json",
             }
+            payload: dict[str, Any] = {"input": {"job_id": str(job_id), "user_id": str(user_id)}}
             if idempotency_key:
-                headers["Idempotency-Key"] = idempotency_key
-            payload = {"input": {"job_id": str(job_id), "user_id": str(user_id)}}
+                payload["idempotencyKey"] = idempotency_key
             async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
                 resp = await client.post(url, json=payload, headers=headers)
             if resp.status_code >= 400:
@@ -103,3 +107,25 @@ class WorkflowDispatcher:
             workflow_run_id=f"dev-non-durable-{job_id.hex[:12]}",
             message="Dispatched to non-durable development/test inline_async runner.",
         )
+
+    async def get_run_status(self, workflow_run_id: str) -> str:
+        """Query Render Workflows API for the actual run status; returns 'unknown' if unavailable."""
+        if (
+            self._settings.workflow_backend != "render_workflows"
+            or not self._settings.render_api_key
+            or not self._settings.render_workflow_slug
+            or not workflow_run_id
+        ):
+            return "unknown"
+        slug = self._settings.render_workflow_slug.split("/", 1)[0]
+        url = f"https://api.render.com/v1/workflows/{slug}/runs/{workflow_run_id}"
+        headers = {"Authorization": f"Bearer {self._settings.render_api_key.get_secret_value()}"}
+        try:
+            async with httpx.AsyncClient(timeout=10.0, transport=self._http_transport) as client:
+                resp = await client.get(url, headers=headers)
+            if resp.status_code != 200:
+                return "unknown"
+            body = resp.json() if resp.content else {}
+            return str(body.get("status") or "unknown").lower()
+        except Exception:
+            return "unknown"

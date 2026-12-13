@@ -133,7 +133,7 @@ def test_render_workflows_dispatcher_mock_http() -> None:
         assert res.dispatched is True
         assert res.backend == "render_workflows"
         assert res.workflow_run_id == "rw-run-123"
-        assert "bridge-analysis/runs" in captured["url"]
+        assert "bridge-analysis/bridge_analysis_flow/runs" in captured["url"]
         assert captured["auth"] == "Bearer rnd_test_key"
 
     asyncio.run(_run())

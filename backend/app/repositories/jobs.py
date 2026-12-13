@@ -17,7 +17,7 @@ VALID_JOB_TRANSITIONS: dict[str, set[str]] = {
     "QUEUED": {"DISPATCHING", "RUNNING", "CANCELLED", "FAILED", "DISPATCH_FAILED"},
     "DISPATCHING": {"RUNNING", "RETRYING", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
     "DISPATCH_FAILED": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING", "CANCELLED"},
-    "RUNNING": {"PARTIAL", "RETRYING", "COMPLETED", "FAILED", "CANCELLED"},
+    "RUNNING": {"PARTIAL", "RETRYING", "COMPLETED", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
     "PARTIAL": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING", "COMPLETED", "FAILED"},
     "RETRYING": {"RUNNING", "PARTIAL", "COMPLETED", "FAILED", "CANCELLED"},
     "FAILED": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING"},
@@ -174,21 +174,52 @@ class AnalysisJobRepository:
         await self._session.flush()
         return step
 
-    async def recover_stale_jobs(self, *, stale_before: datetime) -> int:
-        """Mark interrupted DISPATCHING/RUNNING jobs older than `stale_before` as FAILED."""
+    async def recover_stale_jobs(
+        self,
+        *,
+        stale_before: datetime,
+        run_status_lookup: Any | None = None,
+    ) -> dict[str, int]:
+        """Reconcile stale DISPATCHING/RUNNING jobs against actual workflow run status."""
         stmt = select(AnalysisJob).where(
             AnalysisJob.status.in_(("DISPATCHING", "RUNNING")),
             AnalysisJob.updated_at < stale_before,
         )
         stale = list((await self._session.execute(stmt)).scalars().all())
+        counts = {"active": 0, "completed": 0, "failed": 0, "cancelled": 0, "dispatch_failed": 0}
         for job in stale:
-            self.transition(
-                job,
-                "FAILED",
-                stage=job.current_stage,
-                error_category="STALE_EXECUTION_INTERRUPTED",
-                safe_error_message="Job execution was interrupted before completion. You can retry safely.",
+            remote_status = (
+                await run_status_lookup(job.workflow_run_id)
+                if (run_status_lookup is not None and job.workflow_run_id)
+                else "unknown"
             )
+            if remote_status in {"running", "queued", "pending", "in_progress"}:
+                job.updated_at = _utcnow()
+                counts["active"] += 1
+            elif remote_status in {"completed", "succeeded"}:
+                self.transition(job, "COMPLETED", stage="completed")
+                counts["completed"] += 1
+            elif remote_status in {"failed", "error"}:
+                self.transition(
+                    job,
+                    "FAILED",
+                    stage=job.current_stage,
+                    error_category="WORKFLOW_RUN_FAILED",
+                    safe_error_message="Workflow run failed remotely. You can retry safely.",
+                )
+                counts["failed"] += 1
+            elif remote_status in {"canceled", "cancelled"}:
+                self.transition(job, "CANCELLED", stage="cancelled")
+                counts["cancelled"] += 1
+            else:
+                self.transition(
+                    job,
+                    "DISPATCH_FAILED",
+                    stage=job.current_stage,
+                    error_category="UNKNOWN_DISPATCH_OUTCOME",
+                    safe_error_message="Workflow run status could not be confirmed; safe to retry.",
+                )
+                counts["dispatch_failed"] += 1
         if stale:
             await self._session.flush()
-        return len(stale)
+        return counts

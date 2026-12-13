@@ -144,11 +144,16 @@ def split_section_for_budget(section: SectionNode, *, max_chars: int = 5500) -> 
     return chunks
 
 
+def estimate_tokens(text: str) -> int:
+    return max(1, len(text) // 4) if text else 0
+
+
 def group_chunks_into_batches(
     sections: tuple[SectionNode, ...],
     *,
     max_batch_chars: int = 18000,
     max_section_chars: int = 5500,
+    max_batch_tokens: int = 4500,
 ) -> list[list[dict[str, Any]]]:
     """Group all section chunks into token-budgeted batches covering 100% of sections."""
     all_chunks: list[dict[str, Any]] = []
@@ -161,15 +166,20 @@ def group_chunks_into_batches(
     batches: list[list[dict[str, Any]]] = []
     cur_batch: list[dict[str, Any]] = []
     cur_len = 0
+    cur_tokens = 0
     for ch in all_chunks:
-        ch_len = len(str(ch.get("body_text") or ""))
-        if cur_batch and cur_len + ch_len > max_batch_chars:
+        body = str(ch.get("body_text") or "")
+        ch_len = len(body)
+        ch_tokens = estimate_tokens(body)
+        if cur_batch and (cur_len + ch_len > max_batch_chars or cur_tokens + ch_tokens > max_batch_tokens):
             batches.append(cur_batch)
             cur_batch = [ch]
             cur_len = ch_len
+            cur_tokens = ch_tokens
         else:
             cur_batch.append(ch)
             cur_len += ch_len
+            cur_tokens += ch_tokens
     if cur_batch:
         batches.append(cur_batch)
     return batches

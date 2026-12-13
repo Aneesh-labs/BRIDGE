@@ -67,7 +67,7 @@ def test_render_workflows_sends_idempotency_key_header() -> None:
             idempotency_key="idem-key-xyz",
         )
         assert res.dispatched is True
-        assert seen_headers.get("idempotency-key") == "idem-key-xyz"
+        assert seen_headers.get("idempotency-key") is None
 
     asyncio.run(_run())
 
