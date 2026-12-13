@@ -595,27 +595,17 @@ class DocumentAnalysisService:
             return list(payload.get("questions") or [])
 
         try:
-            # Stage 1: Summary + Knowledge concurrently (max 2 in-flight to prevent free-tier 429 burst)
-            async def _get_summary() -> dict[str, Any]:
-                return cached_sum.content if cached_sum is not None else await _run_summary()
+            # Stage 1: Summary + Knowledge sequentially to avoid concurrent AsyncSession/asyncpg operations
+            summary_content = cached_sum.content if cached_sum is not None else await _run_summary()
+            knowledge_content = cached_know.content if cached_know is not None else await _run_knowledge()
 
-            async def _get_knowledge() -> dict[str, Any]:
-                return cached_know.content if cached_know is not None else await _run_knowledge()
-
-            summary_content, knowledge_content = await asyncio.gather(
-                _get_summary(),
-                _get_knowledge(),
-            )
-
-            # Stage 2: Two parallel 25-MCQ batches
+            # Stage 2: Two 25-MCQ batches sequentially
             if cached_quiz is not None:
                 batch1_raw = list(cached_quiz.content.get("questions", []))
                 batch2_raw = []
             else:
-                batch1_raw, batch2_raw = await asyncio.gather(
-                    _run_quiz_batch(1, 26),
-                    _run_quiz_batch(2, 26),
-                )
+                batch1_raw = await _run_quiz_batch(1, 26)
+                batch2_raw = await _run_quiz_batch(2, 26)
         except ProviderError as exc:
             msg = str(exc)
             if "429" in msg or "RATE_LIMIT" in msg.upper() or "RESOURCE_EXHAUSTED" in msg.upper():

@@ -200,7 +200,11 @@ class AIGatewayService:
             unhealthy_providers=self.health.unhealthy_set(),
         )
 
-        if decision.requires_bridge_managed:
+        if decision.requires_bridge_managed or (
+            (not decision.selected_provider or not decision.selected_model_id)
+            and policy.fallback_policy != "strict_byok"
+            and bridge_managed_fallback is not None
+        ):
             if bridge_managed_fallback is not None:
                 return await bridge_managed_fallback(request)
             raise AIHubError(
