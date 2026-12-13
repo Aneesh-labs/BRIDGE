@@ -603,9 +603,9 @@ class DocumentAnalysisService:
                     hdoc=hdoc,
                     knowledge_content=knowledge_content,
                     target_count=50,
-                    overgeneration_factor=1.4,
-                    batch_size=7,
-                    concurrency=2,
+                    overgeneration_factor=1.3,
+                    batch_size=8,
+                    concurrency=5,
                 )
                 quiz_bank_content = {
                     "_cache_key": quiz_key,
