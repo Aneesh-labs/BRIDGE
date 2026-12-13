@@ -71,26 +71,58 @@ class _AsyncMockAIProvider:
             )
         if operation == "CURATE_QUIZ_BATCH":
             b = int(task_input.get("batch_index", 1))
-            cnt = int(task_input.get("count", 25))
-            return (
-                {
-                    "batch_index": b,
-                    "questions": [
-                        {
-                            "q_id": f"Q{b}_{i:02d}",
-                            "a_id": f"A{b}_{i:02d}",
-                            "prompt": f"Batch {b} question {i}: What is the unit of force in SI?",
-                            "options": ["Newton", "Joule", "Watt", "Pascal"],
-                            "correct_answer": "Newton",
-                            "concept": "Force",
-                            "explanation": "Force is measured in Newtons ($N = kg\\cdot m/s^2$).",
-                            "source_ref": "p. 2",
-                        }
-                        for i in range(1, cnt + 1)
-                    ],
-                },
-                "models/gemini-4-hydrogen",
-            )
+            slots = list(task_input.get("blueprint_slots") or [])
+            cnt = int(task_input.get("count", len(slots) or 25))
+            topics = [
+                "acceleration", "momentum", "inertia", "impulse", "work", "kinetic energy",
+                "potential energy", "power", "friction", "gravity", "torque", "equilibrium",
+                "displacement", "velocity", "projectile", "centripetal", "tension", "normal force",
+            ]
+            scenarios = [
+                "a glider on a frictionless air track",
+                "a rocket expelling exhaust gas in deep space",
+                "a pendulum swinging through its lowest point",
+                "a block sliding down an inclined plane",
+                "a satellite orbiting Earth in circular motion",
+                "a spring-mass oscillator on a horizontal table",
+                "a car braking to rest on wet asphalt",
+                "an elevator accelerating upward with a passenger",
+                "a projectile launched at forty-five degrees",
+                "a flywheel spinning under constant torque",
+            ]
+            verbs = [
+                "determine why", "predict how", "identify the flaw when", "compare how",
+                "evaluate whether", "explain why", "calculate the ratio when",
+            ]
+            questions = []
+            for i in range(1, cnt + 1):
+                slot = slots[i - 1] if i - 1 < len(slots) else {}
+                topic_word = topics[((b - 1) * 11 + i * 3) % len(topics)]
+                scen = scenarios[((b - 1) * 7 + i * 2) % len(scenarios)]
+                verb = verbs[((b - 1) * 5 + i * 3) % len(verbs)]
+                concept_name = f"{slot.get('concept') or 'Concept'}_{b}_{i}"
+                uid_tag = f"exp{b}n{i}"
+                questions.append(
+                    {
+                        "q_id": f"Q{b}_{i:02d}",
+                        "a_id": f"A{b}_{i:02d}",
+                        "prompt": f"During {scen} ({uid_tag}), {verb} {topic_word} responds to {concept_name} at trial {b * 100 + i}?",
+                        "options": [
+                            f"Result {b}-{i} changes inversely with k",
+                            f"Result {b}-{i} remains constant",
+                            f"Result {b}-{i} doubles linearly",
+                            f"Result {b}-{i} quadruples",
+                        ],
+                        "correct_answer": f"Result {b}-{i} changes inversely with k",
+                        "concept": concept_name,
+                        "difficulty": str(slot.get("difficulty") or "medium"),
+                        "bloom_level": str(slot.get("bloom_level") or "apply"),
+                        "archetype": str(slot.get("archetype") or "proportional_scaling"),
+                        "explanation": f"By F = m*a in scenario {b}-{i}, parameter k={b * 10 + i} scales the response.",
+                        "source_ref": f"motion.pdf - Section {((i - 1) % 3) + 1}",
+                    }
+                )
+            return ({"batch_index": b, "questions": questions}, "models/gemini-4-hydrogen")
         if operation == "ANALYZE_NOTES":
             return (
                 {
@@ -282,10 +314,10 @@ def test_notes_caching_parallel_sections_and_single_call_quiz(monkeypatch) -> No
     headers = {"Authorization": f"Bearer {token}"}
     client = TestClient(app)
 
-    # 1. Analyse Notes: 4 concurrent calls (Summary + Knowledge + 2x25 MCQs = 50 MCQs), then instant cache hit
+    # 1. Analyse Notes: Summary + Knowledge + Assessment Engine small batches = 50 curated MCQs, then instant cache hit
     r1 = client.post("/api/v1/learn/analyze-notes", headers=headers, json={"source_id": str(source_id)})
     assert r1.status_code == 200
-    assert r1.json()["perf"]["llm_calls"] == 4
+    assert r1.json()["perf"]["llm_calls"] >= 4
     assert r1.json()["perf"]["cache_hit"] is False
     assert r1.json()["content"]["question_count"] == 50
     assert r1.json()["content"]["summary"]["central_idea"]

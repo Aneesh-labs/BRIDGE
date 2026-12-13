@@ -20,6 +20,7 @@ from ..core.perf import PerformanceTrace
 from ..ingestion.doc_intelligence import HierarchicalDocument, SectionNode, build_hierarchical_document
 from ..repositories.domain import LearningArtifactRepository, SourceRecordRepository
 from ..ulr.schema import ULRDocument
+from .assessment_engine import AssessmentEngineService
 from .context_retrieval import ContextRetrievalService
 from .learning_api_service import resolve_ai_provider
 from .ulr_query import load_user_ulr_documents
@@ -579,33 +580,53 @@ class DocumentAnalysisService:
                 "concepts": list(payload.get("concepts") or []),
             }
 
-        async def _run_quiz_batch(batch_index: int, count: int) -> list[dict[str, Any]]:
-            payload, _model_id = await _call_provider_async(
-                provider,
-                operation="CURATE_QUIZ_BATCH",
-                task_input={
-                    "filename": hdoc.filename,
-                    "batch_index": batch_index,
-                    "count": count,
-                    "document_context": doc_context,
-                },
-                required_capabilities=("reasoning", "structured_json"),
-                trace=trace,
-            )
-            return list(payload.get("questions") or [])
-
         try:
             # Stage 1: Summary + Knowledge sequentially to avoid concurrent AsyncSession/asyncpg operations
             summary_content = cached_sum.content if cached_sum is not None else await _run_summary()
             knowledge_content = cached_know.content if cached_know is not None else await _run_knowledge()
 
-            # Stage 2: Two 25-MCQ batches sequentially
+            # Stage 2: Assessment Intelligence Engine 1.0 (classify -> plan -> small batches -> dedup -> verify -> evaluate -> select)
             if cached_quiz is not None:
-                batch1_raw = list(cached_quiz.content.get("questions", []))
-                batch2_raw = []
+                quiz_bank_content = dict(cached_quiz.content)
             else:
-                batch1_raw = await _run_quiz_batch(1, 26)
-                batch2_raw = await _run_quiz_batch(2, 26)
+                async def _call_quiz_op(op: str, task_input: dict[str, Any]) -> tuple[dict[str, Any], str]:
+                    return await _call_provider_async(
+                        provider,
+                        operation=op,
+                        task_input=task_input,
+                        required_capabilities=("reasoning", "structured_json"),
+                        trace=trace,
+                    )
+
+                engine = AssessmentEngineService(_call_quiz_op)
+                bank_res = await engine.build_question_bank(
+                    hdoc=hdoc,
+                    knowledge_content=knowledge_content,
+                    target_count=50,
+                    overgeneration_factor=1.4,
+                    batch_size=7,
+                    concurrency=2,
+                )
+                quiz_bank_content = {
+                    "_cache_key": quiz_key,
+                    "source_id": str(source_id),
+                    "filename": hdoc.filename,
+                    "bank_version": 1,
+                    "engine_version": bank_res.engine_version,
+                    "subject_domain": bank_res.subject_domain,
+                    "question_count": bank_res.question_count,
+                    "target_count": bank_res.target_count,
+                    "difficulty_distribution": bank_res.difficulty_distribution,
+                    "bloom_distribution": bank_res.bloom_distribution,
+                    "excluded_exercise_count": bank_res.excluded_exercise_count,
+                    "candidate_pool_count": bank_res.candidate_pool_count,
+                    "rejected_count": bank_res.rejected_count,
+                    "repaired_count": bank_res.repaired_count,
+                    "insufficient_valid_count": bank_res.insufficient_valid_count,
+                    "shortfall_reason": bank_res.shortfall_reason,
+                    "average_quality_score": bank_res.average_quality_score,
+                    "questions": bank_res.questions,
+                }
         except ProviderError as exc:
             msg = str(exc)
             if "429" in msg or "RATE_LIMIT" in msg.upper() or "RESOURCE_EXHAUSTED" in msg.upper():
@@ -616,48 +637,7 @@ class DocumentAnalysisService:
                 ) from exc
             raise AppException(msg, error_code=exc.code or "AI_PROVIDER_ERROR", status_code=502) from exc
 
-        # Deduplicate and normalize up to 50 curated MCQs with q_id / a_id / 4 options
-        seen_prompts: set[str] = set()
-        curated_questions: list[dict[str, Any]] = []
-        for idx, raw_q in enumerate([*batch1_raw, *batch2_raw], start=1):
-            if not isinstance(raw_q, dict):
-                continue
-            prompt = str(raw_q.get("prompt") or "").strip()
-            options = [str(o).strip() for o in (raw_q.get("options") or []) if str(o).strip()]
-            correct = str(raw_q.get("correct_answer") or "").strip()
-            if not prompt or len(options) < 2 or not correct:
-                continue
-            norm = " ".join(prompt.lower().split())
-            if norm in seen_prompts:
-                continue
-            seen_prompts.add(norm)
-            if correct not in options:
-                options[0] = correct
-            curated_questions.append(
-                {
-                    "question_id": str(raw_q.get("q_id") or f"Q_{len(curated_questions) + 1:02d}"),
-                    "answer_id": str(raw_q.get("a_id") or f"A_{len(curated_questions) + 1:02d}"),
-                    "question_type": "mcq",
-                    "prompt": prompt,
-                    "options": options[:4],
-                    "correct_answer": correct,
-                    "concept": str(raw_q.get("concept") or "Core Concept"),
-                    "explanation": str(raw_q.get("explanation") or ""),
-                    "source_ref": str(raw_q.get("source_ref") or hdoc.filename),
-                    "source_id": str(source_id),
-                    "filename": hdoc.filename,
-                }
-            )
-            if len(curated_questions) >= 50:
-                break
-
-        quiz_bank_content: dict[str, Any] = {
-            "_cache_key": quiz_key,
-            "source_id": str(source_id),
-            "filename": hdoc.filename,
-            "question_count": len(curated_questions),
-            "questions": curated_questions,
-        }
+        curated_questions = list(quiz_bank_content.get("questions") or [])
 
         source_refs = [{"source_id": str(source_id), "filename": hdoc.filename}]
         with trace.measure("db"):

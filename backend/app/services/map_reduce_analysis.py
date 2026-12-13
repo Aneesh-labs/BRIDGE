@@ -511,86 +511,80 @@ class MapReduceJobRunner:
             job.progress_count = min(total_units, len(batches) + 1)
             await session.commit()
 
-            # Quiz batches (2 x 26)
-            quiz_questions: list[dict[str, Any]] = []
-            seen_prompts: set[str] = set()
-            quiz_ctx = hdoc.to_shared_context_dict(max_sections=60, max_chars_per_section=2200)
-            for b_idx in (1, 2):
-                await session.refresh(job)
-                if job.cancellation_requested:
-                    jobs_repo.transition(job, "CANCELLED", stage="cancelled")
-                    await session.commit()
-                    return
-                q_step_key = f"curate_quiz_b{b_idx}"
-                prev_q = existing_steps.get(q_step_key)
-                if prev_q is not None and prev_q.status == "COMPLETED" and prev_q.output_payload:
-                    raw_qs = list(prev_q.output_payload.get("questions") or [])
-                else:
-                    job.current_stage = f"curate_quiz_b{b_idx}"
-                    await session.commit()
-                    try:
-                        q_payload, _ = await self._call_provider(
-                            provider,
-                            operation="CURATE_QUIZ_BATCH",
-                            task_input={
-                                "filename": hdoc.filename,
-                                "batch_index": b_idx,
-                                "count": 26,
-                                "document_context": quiz_ctx,
-                            },
-                            required_capabilities=("reasoning", "structured_json"),
-                        )
-                        raw_qs = list(q_payload.get("questions") or [])
-                        await jobs_repo.upsert_step(
-                            job_id=job.id,
-                            step_key=q_step_key,
-                            stage_name="curate_quiz",
-                            status="COMPLETED",
-                            output_payload=q_payload,
-                        )
-                    except Exception as exc:
-                        raw_qs = []
-                        failed_sections.append(q_step_key)
-                        await jobs_repo.upsert_step(
-                            job_id=job.id,
-                            step_key=q_step_key,
-                            stage_name="curate_quiz",
-                            status="FAILED",
-                            error_message=str(exc)[:300],
-                        )
-                for raw_q in raw_qs:
-                    if not isinstance(raw_q, dict):
-                        continue
-                    prompt = str(raw_q.get("prompt") or "").strip()
-                    options = [str(o).strip() for o in (raw_q.get("options") or []) if str(o).strip()]
-                    correct = str(raw_q.get("correct_answer") or "").strip()
-                    if not prompt or len(options) < 2 or not correct:
-                        continue
-                    norm_p = " ".join(prompt.lower().split())
-                    if norm_p in seen_prompts:
-                        continue
-                    seen_prompts.add(norm_p)
-                    if correct not in options:
-                        options[0] = correct
-                    idx_num = len(quiz_questions) + 1
-                    quiz_questions.append(
-                        {
-                            "q_id": str(raw_q.get("q_id") or f"Q_{idx_num:02d}"),
-                            "a_id": str(raw_q.get("a_id") or f"A_{idx_num:02d}"),
-                            "question_id": f"q_{idx_num}",
-                            "question_type": "mcq",
-                            "prompt": prompt,
-                            "options": options[:4],
-                            "correct_answer": correct,
-                            "concept": str(raw_q.get("concept") or "Core Concept"),
-                            "explanation": str(raw_q.get("explanation") or ""),
-                            "source_reference": str(raw_q.get("source_ref") or hdoc.filename),
-                        }
-                    )
-                    if len(quiz_questions) >= 50:
-                        break
-                job.progress_count = min(total_units, len(batches) + 1 + b_idx)
+            # Quiz bank via Assessment Intelligence Engine 1.0
+            from app.services.assessment_engine import AssessmentEngineService
+
+            await session.refresh(job)
+            if job.cancellation_requested:
+                jobs_repo.transition(job, "CANCELLED", stage="cancelled")
                 await session.commit()
+                return
+
+            q_step_key = "curate_quiz_engine"
+            prev_q = existing_steps.get(q_step_key)
+            if prev_q is not None and prev_q.status == "COMPLETED" and prev_q.output_payload:
+                quiz_bank_meta = dict(prev_q.output_payload)
+                quiz_questions = list(quiz_bank_meta.get("questions") or [])
+            else:
+                job.current_stage = "curate_quiz_engine"
+                await session.commit()
+
+                async def _call_quiz_op(op: str, task_input: dict[str, Any]) -> tuple[dict[str, Any], str]:
+                    return await self._call_provider(
+                        provider,
+                        operation=op,
+                        task_input=task_input,
+                        required_capabilities=("reasoning", "structured_json"),
+                    )
+
+                try:
+                    engine = AssessmentEngineService(_call_quiz_op)
+                    bank_res = await engine.build_question_bank(
+                        hdoc=hdoc,
+                        knowledge_content=reduced_knowledge,
+                        target_count=50,
+                        overgeneration_factor=1.4,
+                        batch_size=7,
+                        concurrency=1,
+                    )
+                    quiz_questions = bank_res.questions
+                    quiz_bank_meta = {
+                        "bank_version": 1,
+                        "engine_version": bank_res.engine_version,
+                        "subject_domain": bank_res.subject_domain,
+                        "question_count": bank_res.question_count,
+                        "target_count": bank_res.target_count,
+                        "difficulty_distribution": bank_res.difficulty_distribution,
+                        "bloom_distribution": bank_res.bloom_distribution,
+                        "excluded_exercise_count": bank_res.excluded_exercise_count,
+                        "candidate_pool_count": bank_res.candidate_pool_count,
+                        "rejected_count": bank_res.rejected_count,
+                        "repaired_count": bank_res.repaired_count,
+                        "insufficient_valid_count": bank_res.insufficient_valid_count,
+                        "shortfall_reason": bank_res.shortfall_reason,
+                        "average_quality_score": bank_res.average_quality_score,
+                        "questions": quiz_questions,
+                    }
+                    await jobs_repo.upsert_step(
+                        job_id=job.id,
+                        step_key=q_step_key,
+                        stage_name="curate_quiz",
+                        status="COMPLETED",
+                        output_payload=quiz_bank_meta,
+                    )
+                except Exception as exc:
+                    quiz_questions = []
+                    quiz_bank_meta = {"question_count": 0, "questions": []}
+                    failed_sections.append(q_step_key)
+                    await jobs_repo.upsert_step(
+                        job_id=job.id,
+                        step_key=q_step_key,
+                        stage_name="curate_quiz",
+                        status="FAILED",
+                        error_message=str(exc)[:300],
+                    )
+            job.progress_count = min(total_units, len(batches) + 3)
+            await session.commit()
 
             # Persist artifacts idempotently
             sum_art = await artifacts_repo.create(
@@ -622,8 +616,7 @@ class MapReduceJobRunner:
                     "_cache_key": f"mat_quiz50:{job.source_id}:{hdoc.content_hash}",
                     "source_id": str(job.source_id),
                     "filename": hdoc.filename,
-                    "question_count": len(quiz_questions),
-                    "questions": quiz_questions,
+                    **quiz_bank_meta,
                 },
                 source_references=[{"source_id": str(job.source_id), "filename": hdoc.filename}],
             )

@@ -13,11 +13,14 @@ def heuristic_semantic_overlap(prompt_a: str, prompt_b: str, concept_a: str = ""
     tb = set(content_tokens(prompt_b))
     if not ta or not tb:
         return 0.0
-    overlap_min = len(ta & tb) / min(len(ta), len(tb))
+    if min(len(ta), len(tb)) < 4:
+        overlap = len(ta & tb) / len(ta | tb)
+    else:
+        overlap = len(ta & tb) / min(len(ta), len(tb))
     ca = normalize_prompt(concept_a)
     cb = normalize_prompt(concept_b)
     concept_bonus = 0.12 if ca and cb and ca == cb else 0.0
-    return min(1.0, overlap_min * 0.88 + concept_bonus)
+    return min(1.0, overlap * 0.88 + concept_bonus)
 
 
 class SemanticDuplicateJudge:
