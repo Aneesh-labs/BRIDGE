@@ -55,7 +55,12 @@ class Settings(BaseModel):
     ai_request_timeout_seconds: float = Field(default=45.0, gt=0.0, le=300.0)
     ai_max_concurrent_requests: int = Field(default=12, ge=1, le=200)
 
-    # Persistent Object Storage configuration (BRIDGE 3.0 Phase 1)
+    # Persistent File Storage configuration (Neon PostgreSQL BYTEA in production)
+    file_storage_backend: Literal["postgres", "local"] = "postgres"
+    max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    max_user_storage_bytes: int = Field(default=100 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024 * 1024)
+    upload_concurrency: int = Field(default=4, ge=1, le=64)
+    download_concurrency: int = Field(default=8, ge=1, le=128)
     storage_backend: Literal["local", "s3"] = "local"
     local_storage_dir: str = "local_storage"
     s3_endpoint_url: str | None = None
@@ -179,6 +184,19 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         kwargs["ai_request_timeout_seconds"] = float(v)
     if (v := get_val("BRIDGE_AI_MAX_CONCURRENT_REQUESTS")) is not None:
         kwargs["ai_max_concurrent_requests"] = int(v)
+    if (v := get_val("BRIDGE_FILE_STORAGE_BACKEND")) is not None and v.strip():
+        kwargs["file_storage_backend"] = v.strip().lower()
+    elif (kwargs.get("environment") or "development") != "production":
+        # Default to postgres when explicitly requested, or local in dev/test when no async session is passed
+        kwargs.setdefault("file_storage_backend", "local")
+    if (v := get_val("BRIDGE_MAX_UPLOAD_BYTES")) is not None and v.strip():
+        kwargs["max_upload_bytes"] = int(v)
+    if (v := get_val("BRIDGE_MAX_USER_STORAGE_BYTES")) is not None and v.strip():
+        kwargs["max_user_storage_bytes"] = int(v)
+    if (v := get_val("BRIDGE_UPLOAD_CONCURRENCY")) is not None and v.strip():
+        kwargs["upload_concurrency"] = int(v)
+    if (v := get_val("BRIDGE_DOWNLOAD_CONCURRENCY")) is not None and v.strip():
+        kwargs["download_concurrency"] = int(v)
     if (v := get_val("STORAGE_BACKEND")) is not None and v.strip():
         kwargs["storage_backend"] = v.strip().lower()
     if (v := get_val("LOCAL_STORAGE_DIR")) is not None and v.strip():

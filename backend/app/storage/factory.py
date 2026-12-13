@@ -1,55 +1,44 @@
-"""Object storage factory enforcing persistent cloud storage in production."""
+"""Storage factory enforcing PostgreSQL BYTEA storage in production."""
 
 from __future__ import annotations
+
+import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings
 from .base import ObjectStorageProvider
 from .exceptions import StorageError
 from .local import LocalStorageProvider
-from .s3 import S3ObjectStorageProvider
+from .postgres import PostgresBlobStorageProvider
 
 
 def create_storage_provider(
     settings: Settings,
     *,
-    s3_client: object | None = None,
+    session: AsyncSession | None = None,
+    user_id: uuid.UUID | None = None,
 ) -> ObjectStorageProvider:
-    """Resolve the configured ObjectStorageProvider.
+    """Resolve the configured storage provider.
 
-    In production, refuses to fall back to ephemeral local disk unless explicitly
-    configured for S3-compatible persistent object storage.
+    In production, refuses to fall back to ephemeral local disk and requires
+    PostgreSQL BYTEA storage with an active database session.
     """
-    if settings.storage_backend == "s3":
-        missing: list[str] = []
-        if not settings.s3_bucket:
-            missing.append("S3_BUCKET")
-        if s3_client is None:
-            if not settings.s3_access_key_id:
-                missing.append("S3_ACCESS_KEY_ID")
-            if not settings.s3_secret_access_key:
-                missing.append("S3_SECRET_ACCESS_KEY")
-        if missing:
+    backend = getattr(settings, "file_storage_backend", "postgres")
+    if settings.environment == "production" and backend != "postgres":
+        raise StorageError(
+            "Production uploads require BRIDGE_FILE_STORAGE_BACKEND=postgres; ephemeral local storage is forbidden in production.",
+            error_code="POSTGRES_STORAGE_REQUIRED",
+            status_code=503,
+        )
+
+    if backend == "postgres" or settings.environment == "production":
+        if session is None:
             raise StorageError(
-                f"Persistent S3 storage is missing required settings: {', '.join(missing)}.",
-                error_code="OBJECT_STORAGE_NOT_CONFIGURED",
+                "PostgreSQL file storage requires an active database session.",
+                error_code="STORAGE_SESSION_REQUIRED",
                 status_code=503,
             )
-        return S3ObjectStorageProvider(
-            bucket=settings.s3_bucket or "",
-            endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            access_key_id=(
-                settings.s3_access_key_id.get_secret_value()
-                if settings.s3_access_key_id
-                else None
-            ),
-            secret_access_key=(
-                settings.s3_secret_access_key.get_secret_value()
-                if settings.s3_secret_access_key
-                else None
-            ),
-            public_base_url=settings.s3_public_base_url,
-            client=s3_client,
-        )
+        return PostgresBlobStorageProvider(session, user_id=user_id)
 
     return LocalStorageProvider(settings.local_storage_dir)

@@ -128,3 +128,153 @@ def test_live_postgres_source_file_blob_roundtrip() -> None:
             await engine.dispose()
 
     asyncio.run(_run())
+
+
+class _SyncToAsyncSessionAdapter:
+    """Minimal AsyncSession-compatible adapter over a sync SQLAlchemy Session for SQLite unit tests."""
+
+    def __init__(self, sync_session: Session) -> None:
+        self._s = sync_session
+
+    def add(self, instance: object) -> None:
+        self._s.add(instance)
+
+    async def flush(self) -> None:
+        self._s.flush()
+
+    async def commit(self) -> None:
+        self._s.commit()
+
+    async def rollback(self) -> None:
+        self._s.rollback()
+
+    async def delete(self, instance: object) -> None:
+        self._s.delete(instance)
+
+    async def get(self, entity: object, ident: object) -> object | None:
+        return self._s.get(entity, ident)
+
+    async def execute(self, statement: object):
+        return self._s.execute(statement)
+
+
+def test_postgres_blob_storage_provider_lifecycle_and_factory(tmp_path: Path) -> None:
+    import asyncio
+    from pydantic import SecretStr
+    from app.core.config import Settings
+    from app.storage import (
+        LocalStorageProvider,
+        PostgresBlobStorageProvider,
+        StorageError,
+        create_storage_provider,
+    )
+
+    sf, engine = _make_sync_session_factory(tmp_path)
+    try:
+        uid = uuid.uuid4()
+        other_uid = uuid.uuid4()
+        sid = uuid.uuid4()
+        payload = b"%PDF-1.5\nSample content for blob provider"
+        digest = hashlib.sha256(payload).hexdigest()
+
+        with sf() as sync_sess:
+            sync_sess.add(User(id=uid, email="owner@example.com", display_name="Owner"))
+            sync_sess.add(User(id=other_uid, email="other@example.com", display_name="Other"))
+            sync_sess.flush()
+            sync_sess.add(
+                SourceRecord(
+                    id=sid,
+                    user_id=uid,
+                    original_filename="lecture.pdf",
+                    media_type="application/pdf",
+                    file_size=len(payload),
+                    checksum=digest,
+                    processing_status="completed",
+                    storage_reference=f"postgres://sources/{sid}/v1",
+                    metadata_json={"document_version": 1},
+                )
+            )
+            sync_sess.commit()
+
+            async_sess = _SyncToAsyncSessionAdapter(sync_sess)  # type: ignore[arg-type]
+
+            async def _run() -> None:
+                # Factory checks
+                dev_settings = Settings(
+                    environment="development",
+                    file_storage_backend="local",
+                    local_storage_dir=str(tmp_path / "local"),
+                )
+                assert isinstance(create_storage_provider(dev_settings), LocalStorageProvider)
+
+                prod_local = Settings(
+                    environment="production",
+                    database_url="postgresql+asyncpg://u:p@localhost/db",
+                    jwt_secret_key=SecretStr("prod-secret-long-enough"),
+                    file_storage_backend="local",
+                )
+                with pytest.raises(StorageError) as exc_local:
+                    create_storage_provider(prod_local, session=async_sess)  # type: ignore[arg-type]
+                assert exc_local.value.error_code == "POSTGRES_STORAGE_REQUIRED"
+
+                prod_pg = Settings(
+                    environment="production",
+                    database_url="postgresql+asyncpg://u:p@localhost/db",
+                    jwt_secret_key=SecretStr("prod-secret-long-enough"),
+                    file_storage_backend="postgres",
+                )
+                with pytest.raises(StorageError) as exc_no_sess:
+                    create_storage_provider(prod_pg)
+                assert exc_no_sess.value.error_code == "STORAGE_SESSION_REQUIRED"
+
+                provider = create_storage_provider(prod_pg, session=async_sess, user_id=uid)  # type: ignore[arg-type]
+                assert isinstance(provider, PostgresBlobStorageProvider)
+
+                ref = await provider.save(
+                    source_id=sid,
+                    user_id=uid,
+                    content=payload,
+                    mime_type="application/pdf",
+                    content_version=1,
+                    sha256=digest,
+                )
+                await async_sess.commit()
+                assert ref.provider == "postgres_bytea"
+                assert ref.checksum == digest
+                assert ref.size_bytes == len(payload)
+
+                # Metadata & usage
+                meta = await provider.get_metadata(source_id=sid, user_id=uid)
+                assert meta.size_bytes == len(payload)
+                assert meta.checksum == digest
+                assert await provider.get_user_usage_bytes(user_id=uid) == len(payload)
+                assert await provider.get_user_usage_bytes(user_id=other_uid) == 0
+
+                # Retrieve & checksum verification
+                assert await provider.retrieve(source_id=sid, user_id=uid, expected_sha256=digest, expected_version=1) == payload
+                assert await provider.verify_checksum(source_id=sid, user_id=uid, expected_sha256=digest) is True
+
+                # Ownership isolation
+                with pytest.raises(StorageError) as exc_iso:
+                    await provider.retrieve(source_id=sid, user_id=other_uid)
+                assert exc_iso.value.status_code == 404
+
+                # Version mismatch
+                with pytest.raises(StorageError) as exc_ver:
+                    await provider.retrieve(source_id=sid, user_id=uid, expected_version=2)
+                assert exc_ver.value.error_code == "CONTENT_VERSION_MISMATCH"
+
+                # Checksum mismatch
+                with pytest.raises(StorageError) as exc_sha:
+                    await provider.retrieve(source_id=sid, user_id=uid, expected_sha256="0" * 64)
+                assert exc_sha.value.error_code == "CHECKSUM_MISMATCH"
+
+                # Delete
+                await provider.delete(source_id=sid, user_id=uid)
+                await async_sess.commit()
+                assert await provider.get_user_usage_bytes(user_id=uid) == 0
+
+            asyncio.run(_run())
+    finally:
+        engine.dispose()
+

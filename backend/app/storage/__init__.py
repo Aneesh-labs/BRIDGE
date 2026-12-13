@@ -1,4 +1,4 @@
-"""Provider-independent persistent object storage package."""
+"""Provider-independent persistent file storage package."""
 
 from .base import (
     FileStorageReference,
@@ -12,15 +12,17 @@ from .base import (
 from .exceptions import StorageError
 from .factory import create_storage_provider
 from .local import LocalStorageProvider
-from .s3 import S3ObjectStorageProvider
+from .postgres import PostgresBlobStorageProvider, SourceFileStorage, build_postgres_storage_key
 
 __all__ = [
     "FileStorageReference",
     "LocalStorageProvider",
     "ObjectMetadata",
     "ObjectStorageProvider",
-    "S3ObjectStorageProvider",
+    "PostgresBlobStorageProvider",
+    "SourceFileStorage",
     "StorageError",
+    "build_postgres_storage_key",
     "build_tenant_object_key",
     "compute_sha256",
     "create_storage_provider",
