@@ -349,3 +349,75 @@ class AIAuditEvent(Base):
     connection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     details: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class AnalysisJob(Base):
+    """Durable background job record for long-running document/chapter AI workflows."""
+
+    __tablename__ = "analysis_jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_analysis_jobs_user_idempotency"),
+        Index("ix_analysis_jobs_user_status_created", "user_id", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("source_records.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    operation_type: Mapped[str] = mapped_column(String(64), nullable=False, default="analyze_notes")
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    workflow_version: Mapped[str] = mapped_column(String(32), nullable=False, default="3.0.0")
+    workflow_run_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False, default="2.0.0")
+    schema_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0")
+    provider_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="QUEUED")
+    current_stage: Mapped[str] = mapped_column(String(64), nullable=False, default="queued")
+    progress_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_units: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    coverage_manifest: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    result_artifacts: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    error_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    safe_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cancellation_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    steps: Mapped[list[AnalysisJobStep]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class AnalysisJobStep(Base):
+    """Per-section / per-stage checkpointed state for resumable Map-Reduce workflows."""
+
+    __tablename__ = "analysis_job_steps"
+    __table_args__ = (
+        UniqueConstraint("job_id", "step_key", name="uq_analysis_job_steps_job_step"),
+        Index("ix_analysis_job_steps_job_status", "job_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("analysis_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    step_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    stage_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    section_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="QUEUED")
+    output_payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False, default=dict)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+    job: Mapped[AnalysisJob] = relationship(back_populates="steps")

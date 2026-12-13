@@ -18,6 +18,7 @@ from ...repositories.domain import LearningArtifactRepository
 from ...services.assessment_service import AssessmentService
 from ...services.document_analysis_service import DocumentAnalysisService
 from ...services.learning_api_service import LearningAPIService
+from ...workflows import AnalysisJobService
 from ..deps import get_app_settings, get_current_user_id
 
 router = APIRouter(prefix="/learn", tags=["learn"])
@@ -61,6 +62,30 @@ class AnalyzeSectionsRequest(BaseModel):
     source_id: uuid.UUID
     section_ids: list[str] | None = None
     max_sections: int = Field(default=6, ge=1, le=12)
+
+
+class AnalysisJobCreateRequest(BaseModel):
+    source_id: uuid.UUID
+    operation_type: Literal["analyze_notes"] = "analyze_notes"
+    force_regenerate: bool = False
+
+
+class AnalysisJobResponse(BaseModel):
+    job_id: uuid.UUID
+    source_id: uuid.UUID
+    operation_type: str
+    status: str
+    current_stage: str
+    progress_count: int
+    total_units: int
+    coverage_manifest: dict[str, Any] = Field(default_factory=dict)
+    result_artifacts: dict[str, Any] = Field(default_factory=dict)
+    error_category: str | None = None
+    safe_error_message: str | None = None
+    retry_count: int
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
 
 
 class LearningArtifactResponse(BaseModel):
@@ -199,6 +224,96 @@ async def analyze_notes(
         content=res,
         perf=res["perf"],
     )
+
+
+def _get_job_service(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> AnalysisJobService:
+    db_mgr = getattr(request.app.state, "db_manager", None)
+    if db_mgr is None:
+        raise AppException("Database manager unavailable.", error_code="DB_UNAVAILABLE", status_code=503)
+    return AnalysisJobService(
+        session=session,
+        session_factory=db_mgr.session_factory,
+        settings=settings,
+    )
+
+
+def _to_job_response(job: Any) -> AnalysisJobResponse:
+    return AnalysisJobResponse(
+        job_id=job.id,
+        source_id=job.source_id,
+        operation_type=job.operation_type,
+        status=job.status,
+        current_stage=job.current_stage,
+        progress_count=job.progress_count,
+        total_units=job.total_units,
+        coverage_manifest=job.coverage_manifest or {},
+        result_artifacts=job.result_artifacts or {},
+        error_category=job.error_category,
+        safe_error_message=job.safe_error_message,
+        retry_count=job.retry_count,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+        completed_at=job.completed_at,
+    )
+
+
+@router.post("/analysis-jobs", response_model=AnalysisJobResponse, status_code=202)
+async def create_analysis_job(
+    payload: AnalysisJobCreateRequest,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    job_service: AnalysisJobService = Depends(_get_job_service),
+) -> AnalysisJobResponse:
+    job = await job_service.start_or_get_job(
+        user_id=user_id,
+        source_id=payload.source_id,
+        operation_type=payload.operation_type,
+        force_regenerate=payload.force_regenerate,
+    )
+    return _to_job_response(job)
+
+
+@router.get("/analysis-jobs", response_model=list[AnalysisJobResponse])
+async def list_analysis_jobs(
+    source_id: uuid.UUID | None = None,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    job_service: AnalysisJobService = Depends(_get_job_service),
+) -> list[AnalysisJobResponse]:
+    jobs = await job_service.list_jobs(user_id=user_id, source_id=source_id)
+    return [_to_job_response(j) for j in jobs]
+
+
+@router.get("/analysis-jobs/{job_id}", response_model=AnalysisJobResponse)
+async def get_analysis_job(
+    job_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    job_service: AnalysisJobService = Depends(_get_job_service),
+) -> AnalysisJobResponse:
+    job = await job_service.get_job(job_id=job_id, user_id=user_id)
+    return _to_job_response(job)
+
+
+@router.post("/analysis-jobs/{job_id}/retry", response_model=AnalysisJobResponse, status_code=202)
+async def retry_analysis_job(
+    job_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    job_service: AnalysisJobService = Depends(_get_job_service),
+) -> AnalysisJobResponse:
+    job = await job_service.retry_job(job_id=job_id, user_id=user_id)
+    return _to_job_response(job)
+
+
+@router.post("/analysis-jobs/{job_id}/cancel", response_model=AnalysisJobResponse)
+async def cancel_analysis_job(
+    job_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    job_service: AnalysisJobService = Depends(_get_job_service),
+) -> AnalysisJobResponse:
+    job = await job_service.cancel_job(job_id=job_id, user_id=user_id)
+    return _to_job_response(job)
 
 
 @router.post("/practice/session", response_model=LearningArtifactResponse)
