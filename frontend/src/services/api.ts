@@ -466,3 +466,72 @@ export async function startPracticeSession(
     body: JSON.stringify(payload),
   })
 }
+
+export interface AnalysisJobItem {
+  job_id: string
+  source_id: string
+  operation_type: string
+  status: 'QUEUED' | 'DISPATCHING' | 'RUNNING' | 'PARTIAL' | 'RETRYING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | string
+  current_stage: string
+  progress_count: number
+  total_units: number
+  coverage_manifest: {
+    total_sections?: number
+    processed_sections?: number
+    failed_sections?: number
+    coverage_status?: string
+  }
+  result_artifacts: {
+    summary_artifact_id?: string
+    knowledge_artifact_id?: string
+    quiz_bank_artifact_id?: string
+    question_count?: number
+    formula_count?: number
+    concept_count?: number
+  }
+  error_category: string | null
+  safe_error_message: string | null
+  retry_count: number
+  created_at: string
+  updated_at: string
+  completed_at: string | null
+}
+
+export async function startAnalysisJob(
+  token: string,
+  sourceId: string,
+  forceRegenerate = false,
+): Promise<AnalysisJobItem> {
+  return requestJson<AnalysisJobItem>('/learn/analysis-jobs', {
+    method: 'POST',
+    token,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source_id: sourceId, force_regenerate: forceRegenerate }),
+  })
+}
+
+export async function listAnalysisJobs(
+  token: string,
+  sourceId?: string,
+): Promise<AnalysisJobItem[]> {
+  const q = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''
+  return requestJson<AnalysisJobItem[]>(`/learn/analysis-jobs${q}`, { token })
+}
+
+export async function getAnalysisJob(token: string, jobId: string): Promise<AnalysisJobItem> {
+  return requestJson<AnalysisJobItem>(`/learn/analysis-jobs/${encodeURIComponent(jobId)}`, { token })
+}
+
+export async function retryAnalysisJob(token: string, jobId: string): Promise<AnalysisJobItem> {
+  return requestJson<AnalysisJobItem>(`/learn/analysis-jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: 'POST',
+    token,
+  })
+}
+
+export async function cancelAnalysisJob(token: string, jobId: string): Promise<AnalysisJobItem> {
+  return requestJson<AnalysisJobItem>(`/learn/analysis-jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+    token,
+  })
+}

@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import KatexFormula from '@/components/KatexFormula.vue'
-import { analyzeMaterialNotes, type LearningArtifactPayload } from '@/services/api'
+import {
+  getAnalysisJob,
+  listAnalysisJobs,
+  retryAnalysisJob,
+  startAnalysisJob,
+  type AnalysisJobItem,
+  type LearningArtifactPayload,
+} from '@/services/api'
 import { useAppStore, type MaterialItem } from '@/stores/app'
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -18,6 +25,69 @@ const filterText = ref('')
 const analyzingId = ref<string | null>(null)
 const notesResult = ref<LearningArtifactPayload | null>(null)
 const notesError = ref<string | null>(null)
+const jobsBySource = ref<Record<string, AnalysisJobItem>>({})
+const pollTimers = new Map<string, number>()
+
+function isJobActive(status: string): boolean {
+  return status === 'QUEUED' || status === 'DISPATCHING' || status === 'RUNNING' || status === 'RETRYING'
+}
+
+function stopPoll(jobId: string): void {
+  const t = pollTimers.get(jobId)
+  if (t !== undefined) {
+    window.clearTimeout(t)
+    pollTimers.delete(jobId)
+  }
+}
+
+function schedulePoll(job: AnalysisJobItem, attempt = 0): void {
+  stopPoll(job.job_id)
+  if (!store.token || !isJobActive(job.status)) return
+  const delay = attempt < 3 ? 1500 : attempt < 10 ? 3000 : 5000
+  const timer = window.setTimeout(async () => {
+    if (!store.token) return
+    try {
+      const updated = await getAnalysisJob(store.token, job.job_id)
+      jobsBySource.value[updated.source_id] = updated
+      if (isJobActive(updated.status)) {
+        schedulePoll(updated, attempt + 1)
+        return
+      }
+      if (updated.status === 'COMPLETED' || updated.status === 'PARTIAL') {
+        await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
+        const qCount = updated.result_artifacts.question_count ?? 0
+        store.pushToast(
+          updated.status === 'PARTIAL'
+            ? `Partially analysed (${updated.coverage_manifest.processed_sections ?? 0}/${updated.coverage_manifest.total_sections ?? 0} sections). You can retry failed sections.`
+            : `Analysis complete: ${qCount} questions uploaded to Practice.`,
+          updated.status === 'PARTIAL' ? 'info' : 'success',
+        )
+      } else if (updated.status === 'FAILED') {
+        store.pushToast(updated.safe_error_message || 'Notes analysis failed.', 'error')
+      }
+    } catch {
+      schedulePoll(job, attempt + 1)
+    }
+  }, delay)
+  pollTimers.set(job.job_id, timer)
+}
+
+async function restoreJobs(): Promise<void> {
+  if (!store.token) return
+  try {
+    const jobs = await listAnalysisJobs(store.token)
+    for (const j of jobs) {
+      if (!jobsBySource.value[j.source_id]) {
+        jobsBySource.value[j.source_id] = j
+        if (isJobActive(j.status)) {
+          schedulePoll(j)
+        }
+      }
+    }
+  } catch {
+    // Non-fatal on initial load
+  }
+}
 
 const filteredMaterials = computed(() => {
   const q = filterText.value.trim().toLowerCase()
@@ -87,19 +157,32 @@ async function handleAnalyzeNotes(item: MaterialItem): Promise<void> {
   analyzingId.value = item.source_id
   notesError.value = null
   try {
-    notesResult.value = await analyzeMaterialNotes(store.token, item.source_id)
-    await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
-    const qCount = Number(notesResult.value.content.question_count ?? 0)
-    store.pushToast(
-      `Analysed "${item.original_filename}": ${qCount} questions uploaded to Practice.`,
-      'success',
-    )
+    const job = await startAnalysisJob(store.token, item.source_id)
+    jobsBySource.value[item.source_id] = job
+    if (isJobActive(job.status)) {
+      store.pushToast(`Started durable analysis for "${item.original_filename}".`, 'info')
+      schedulePoll(job)
+    } else if (job.status === 'COMPLETED') {
+      await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
+      const qCount = job.result_artifacts.question_count ?? 0
+      store.pushToast(
+        `Analysed "${item.original_filename}": ${qCount} questions uploaded to Practice.`,
+        'success',
+      )
+    }
   } catch (err) {
     notesError.value = err instanceof Error ? err.message : 'Notes analysis failed'
     store.pushToast(notesError.value, 'error')
   } finally {
     analyzingId.value = null
   }
+}
+
+async function handleRetryJob(job: AnalysisJobItem): Promise<void> {
+  if (!store.token) return
+  const retried = await retryAnalysisJob(store.token, job.job_id)
+  jobsBySource.value[retried.source_id] = retried
+  schedulePoll(retried)
 }
 
 function formatBytes(bytes: number): string {
@@ -120,9 +203,18 @@ function formatDate(iso: string): string {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   if (store.isAuthenticated) {
-    void store.loadMaterials()
+    await store.loadMaterials()
+    if (store.materials.length > 0) {
+      void restoreJobs()
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  for (const jobId of [...pollTimers.keys()]) {
+    stopPoll(jobId)
   }
 })
 </script>
@@ -244,6 +336,13 @@ onMounted(() => {
               <td>{{ formatDate(item.created_at) }}</td>
               <td>
                 <span
+                  v-if="jobsBySource[item.source_id] && isJobActive(jobsBySource[item.source_id].status)"
+                  class="badge badge--teal"
+                >
+                  {{ jobsBySource[item.source_id].current_stage }} · {{ jobsBySource[item.source_id].progress_count }}/{{ jobsBySource[item.source_id].total_units }}
+                </span>
+                <span
+                  v-else
                   class="badge"
                   :class="item.analyzed ? 'badge--ok' : 'badge--warn'"
                 >
@@ -252,12 +351,20 @@ onMounted(() => {
               </td>
               <td class="cell-actions">
                 <button
+                  v-if="jobsBySource[item.source_id] && (jobsBySource[item.source_id].status === 'FAILED' || jobsBySource[item.source_id].status === 'PARTIAL')"
+                  type="button"
+                  class="btn btn--secondary btn--sm"
+                  @click="handleRetryJob(jobsBySource[item.source_id])"
+                >
+                  Retry Job
+                </button>
+                <button
                   type="button"
                   class="btn btn--primary btn--sm"
-                  :disabled="analyzingId === item.source_id"
+                  :disabled="analyzingId === item.source_id || (jobsBySource[item.source_id] && isJobActive(jobsBySource[item.source_id].status))"
                   @click="handleAnalyzeNotes(item)"
                 >
-                  {{ analyzingId === item.source_id ? 'Analyzing...' : 'Analyze Notes' }}
+                  {{ (analyzingId === item.source_id || (jobsBySource[item.source_id] && isJobActive(jobsBySource[item.source_id].status))) ? 'Analyzing...' : 'Analyze Notes' }}
                 </button>
                 <button
                   type="button"

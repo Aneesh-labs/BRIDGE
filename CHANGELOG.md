@@ -1,5 +1,12 @@
 # CHANGELOG.md
 
+## [BRIDGE 3.0 - Production Architecture Evolution] - 2026-12-13
+### Added
+- **Persistent Object Storage (`146e51f`):** `backend/app/storage/` (`LocalStorageProvider`, `S3ObjectStorageProvider` via `boto3`, tenant-isolated object keys, production guard refusing ephemeral disk) + `GET /api/v1/materials/{source_id}/download` + dry-run-safe `scripts/migrate_local_storage_to_s3.py`.
+- **Durable Background Workflows & Map-Reduce (`d47b9e6`):** `analysis_jobs` & `analysis_job_steps` (`0004_add_analysis_jobs`), `AnalysisJobRepository` state machine, `WorkflowDispatcher` (`inline_async` + `render_workflows`), `render_app.py`, `MapReduceJobRunner` (zero section truncation, paragraph splitting, step checkpointing, partial completion), and `/api/v1/learn/analysis-jobs*` endpoints.
+- **Unified AI Gateway, ULR Validation, Hybrid Retrieval & Evals (`d5e1c56`):** Unified `resolve_ai_provider()` through `GatewayAIProviderAdapter`, `knowledge_validator.py`, Hybrid RRF retrieval (`ContextRetrievalService(hybrid_enabled=...)`), BLOL-Gateway test, and gold-standard `run_knowledge_extraction_benchmark()`.
+- **Frontend Async Job Progress:** Updated `MaterialsView.vue` & `api.ts` for `/learn/analysis-jobs` submission, adaptive polling, reload recovery, and partial/failed job retry.
+
 ### Fixed
 - **Analyse Notes 502 / 429 Burst Resilience:** Staged `analyze_material_full()` into 2×2 concurrent calls (`Summary + Knowledge`, then `2×25` MCQ batches) with partial-cache reuse, added exponential backoff + jitter for `429 RATE_LIMIT` and LaTeX JSON backslash repair (`_safe_json_loads`) in `GeminiAIProvider`, and mapped rate-limit errors to HTTP `429` (`AI_RATE_LIMITED`).
 
