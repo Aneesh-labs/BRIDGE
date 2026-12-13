@@ -161,7 +161,7 @@ onMounted(() => {
         ref="fileInput"
         type="file"
         class="sr-only"
-        accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg"
+        accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
         aria-label="Choose a study material file to upload"
         @change="handleFiles(($event.target as HTMLInputElement).files)"
       />
@@ -173,7 +173,7 @@ onMounted(() => {
       </div>
       <h2>Drop your study material here</h2>
       <p class="dropzone__sub">
-        Supports PDF, DOCX, TXT, Markdown, PNG, and JPEG up to 25 MB. Files are validated, hashed, and persisted.
+        Supports PDF, DOCX, TXT, Markdown, PNG, JPEG, and WEBP up to 20 MB. Files are validated, hashed, and persisted.
       </p>
       <button
         type="button"

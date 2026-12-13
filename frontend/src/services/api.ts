@@ -213,6 +213,20 @@ function extractFieldErrors(details: BackendErrorPayload['details']): Record<str
   return map
 }
 
+const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
+  FILE_TOO_LARGE: 'This file exceeds the maximum upload size limit (20 MB).',
+  STORAGE_QUOTA_EXCEEDED: 'Your storage quota is full. Delete unused materials to free up space.',
+  UNSUPPORTED_MEDIA_TYPE: 'Unsupported file type. Please upload PDF, DOCX, TXT, Markdown, PNG, JPEG, or WEBP.',
+  INVALID_MIME_TYPE: 'The file MIME type does not match its extension.',
+  INVALID_FILE_SIGNATURE: 'The uploaded file appears corrupted or does not match its file type.',
+  INVALID_FILE_ENCODING: 'Text and Markdown files must be valid UTF-8.',
+  EMPTY_FILE: 'The uploaded file is empty.',
+  POSTGRES_STORAGE_REQUIRED: 'File storage is temporarily unavailable. Please try again later.',
+  STORAGE_SESSION_REQUIRED: 'File storage is temporarily unavailable. Please try again later.',
+  STORAGE_OBJECT_NOT_FOUND: 'The original source file could not be found in storage.',
+  CHECKSUM_MISMATCH: 'File integrity verification failed (checksum mismatch). Please re-upload the file.',
+}
+
 export async function requestJson<T>(
   path: string,
   options: RequestInit & { timeoutMs?: number; token?: string | null; skipUnauthorizedHook?: boolean } = {},
@@ -251,9 +265,12 @@ export async function requestJson<T>(
 
   if (!response.ok) {
     const errBody = (payload && typeof payload === 'object' ? payload : {}) as BackendErrorPayload
-    const message =
-      errBody.message || errBody.detail || `Request failed with HTTP ${response.status}`
     const errorCode = errBody.error_code || `HTTP_${response.status}`
+    const message =
+      FRIENDLY_ERROR_MESSAGES[errorCode] ||
+      errBody.message ||
+      errBody.detail ||
+      `Request failed with HTTP ${response.status}`
     const fieldErrors = extractFieldErrors(errBody.details)
 
     if (response.status === 401 && !skipUnauthorizedHook && unauthorizedHandler) {
@@ -328,6 +345,31 @@ export async function fetchMaterialStatus(
   return requestJson<MaterialStatusResponse>(`/materials/${encodeURIComponent(sourceId)}`, {
     token,
   })
+}
+
+export interface StorageUsageResponse {
+  used_bytes: number
+  limit_bytes: number
+  remaining_bytes: number
+  max_upload_bytes: number
+}
+
+export async function fetchStorageUsage(token: string): Promise<StorageUsageResponse> {
+  return requestJson<StorageUsageResponse>('/materials/storage-usage', { token })
+}
+
+export async function downloadMaterial(sourceId: string, token: string): Promise<Blob> {
+  const response = await fetch(`${getApiBaseUrl()}/materials/${encodeURIComponent(sourceId)}/download`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    throw new ApiError(
+      FRIENDLY_ERROR_MESSAGES.STORAGE_OBJECT_NOT_FOUND,
+      response.status,
+      'STORAGE_OBJECT_NOT_FOUND',
+    )
+  }
+  return response.blob()
 }
 
 export async function deleteMaterial(sourceId: string, token: string): Promise<void> {
