@@ -230,17 +230,24 @@ CURATE_QUIZ_BATCH_TEMPLATE = PromptTemplate(
     operation="CURATE_QUIZ_BATCH",
     task=(
         "Act as a senior academic examiner and assessment researcher. Generate exactly `count` original, "
-        "high-quality MCQs covering the supplied material with balanced cognitive distribution "
-        "(20% foundational, 30% conceptual, 30% application/numerical, 20% analytical)."
+        "challenging MCQs following the supplied `blueprint_slots` (concept, archetype, bloom_level, difficulty) "
+        "and `subject_guidance`. Never copy or lightly reword textbook exercises in `excluded_questions`."
     ),
     required_inputs=("filename", "batch_index", "count", "document_context"),
-    optional_inputs=("avoid_concepts", "coverage_manifest", "excluded_questions"),
+    optional_inputs=(
+        "avoid_concepts",
+        "coverage_manifest",
+        "excluded_questions",
+        "blueprint_slots",
+        "subject_guidance",
+        "avoid_prompts",
+    ),
     constraints=(
-        "Produce EXACTLY `count` unique MCQs — no fewer, no duplicates; exclude or substantially reframe backside textbook exercises.",
-        "Each MCQ MUST have unique `q_id` (e.g. 'Q1_01'), unique `a_id` (e.g. 'A1_01'), 4 distinct plausible options, exact `correct_answer` matching one option verbatim, `concept`, principle-based `explanation`, and `source_ref`.",
+        "Produce EXACTLY `count` unique MCQs — no fewer, no duplicates; exclude or completely transform backside textbook exercises.",
+        "Each MCQ MUST have unique `q_id` (e.g. 'Q1_01'), unique `a_id` (e.g. 'A1_01'), 4 distinct plausible options, exact `correct_answer` matching one option verbatim, `concept`, `difficulty`, `bloom_level`, `archetype`, principle-based `explanation`, and `source_ref`.",
         "Independently verify all numerical calculations and units; format math in LaTeX wrapped in $...$.",
     ),
-    output_schema_hint='{"batch_index": int, "questions": [{"q_id": str, "a_id": str, "prompt": str, "options": [str, str, str, str], "correct_answer": str, "concept": str, "explanation": str, "source_ref": str}]}',
+    output_schema_hint='{"batch_index": int, "questions": [{"q_id": str, "a_id": str, "prompt": str, "options": [str, str, str, str], "correct_answer": str, "concept": str, "difficulty": str, "bloom_level": str, "archetype": str, "explanation": str, "source_ref": str}]}',
 )
 
 REPAIR_STRUCTURED_OUTPUT_TEMPLATE = PromptTemplate(
