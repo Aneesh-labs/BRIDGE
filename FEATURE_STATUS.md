@@ -75,3 +75,17 @@
 | Design Tokens (`frontend/src/styles/tokens.css`) | COMPLETE | `#F7F8F7`, `#347D78`, Inter, responsive |
 | 8 Routes (`/`, `/login`, `/register`, `/materials`, `/library`, `/practice`, `/revision`, `/settings`) | COMPLETE | Dashboard checks `/api/v1/health`; others are Stage 5.2 placeholders |
 | Vercel Frontend Config (`frontend/vercel.json`) | COMPLETE | Set Vercel Root Directory to `frontend` |
+
+## Assessment Intelligence Engine 1.0
+
+| Feature / Component | Status | Notes |
+|---|---|---|
+| Source Content Classifier & Exclusion Inventory (`assessment/source/`) | COMPLETE | Separates instructional blocks from textbook exercises & answer keys |
+| Blueprint Engine, 18 Archetypes & 7 Subject Strategies (`assessment/planning/`, `strategies/`) | COMPLETE | 1.3–1.5x candidate pool, concept quotas, difficulty & Bloom targets |
+| Small-Batch Candidate Generator (`assessment/generation/`) | COMPLETE | 4–8 slot batches preserving `CURATE_QUIZ_BATCH` & AI Gateway routing |
+| Global Originality Engine (`assessment/originality/`) | COMPLETE | Exact, lexical, structural fingerprint, semantic overlap, exercise check |
+| Independent Quality Evaluator (`assessment/evaluation/`) | COMPLETE | 100-pt weighted rubric + hard rejection overrides |
+| Academic Answer Verification (`assessment/verification/`) | COMPLETE | SymPy math verification (no `eval`/`exec`), 4-option MCQ, shuffle safety |
+| Diversity Selection & Bounded Repair (`assessment/selection/`, `services/assessment_engine.py`) | COMPLETE | Max 2 repairs, honest shortfall reporting, stable `q_id`/`a_id` |
+| Bank Versioning & Practice/Materials UI (`assessment/repositories/`, `PracticeView.vue`) | COMPLETE | Non-destructive `bank_version`, difficulty & shortfall metadata |
+| Benchmark Harness & Docs (`assessment/metrics/`, `docs/assessment-engine/`) | COMPLETE | 15 docs + deterministic defect/quality benchmark |

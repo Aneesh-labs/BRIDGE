@@ -1,5 +1,17 @@
 # CHANGELOG.md
 
+## [Assessment Intelligence Engine 1.0] - 2026-12-13
+### Added
+- **Multi-Stage Assessment Pipeline (`backend/app/assessment/` & `backend/app/services/assessment_engine.py`):**
+  - Source content classifier (`THEORY`..`ANSWER_KEY`) and `ExerciseExclusionInventory` filtering textbook/backside exercises out of generation context.
+  - `build_assessment_blueprint()` with `1.3–1.5x` candidate pool, concept quotas, difficulty calibration (`medium`/`hard`/`very_challenging`), 7 subject strategies, and 18 `QuestionArchetype` patterns.
+  - Small-batch `CandidateGenerator` (4–8 slots per batch) preserving `CURATE_QUIZ_BATCH` and AI Gateway routing.
+  - Global `OriginalityEngine` (exact, lexical, structural fingerprint, targeted semantic overlap, and excluded-exercise matching) catching Case A (`Q3`/`Q18`) and Case B (`Q13`/`Q14`).
+  - Independent `QualityExaminer` (100-point weighted rubric + hard rejection overrides) and `AnswerVerifier` with SymPy deterministic math checking (catching Case C `sqrt(16)=16`), 4-option uniqueness, and answer-preserving option shuffling.
+  - `BoundedRepairService` (max 2 attempts), `select_diverse_final_bank()` with honest shortfall reporting and stable post-acceptance `q_id`/`a_id`, and `QuestionBankRepository` non-destructive versioning.
+  - `evaluate_bank_quality()` benchmark harness and `docs/assessment-engine/00..15*.md`.
+- **Pipeline & UI Integration:** Wired `AssessmentEngineService` into `DocumentAnalysisService.analyze_material_full()` and `MapReduceJobRunner.run_job()`, exposed `bank_version`, `engine_version`, `difficulty_distribution`, `insufficient_valid_count`, and `shortfall_reason` in `MaterialStatusResponse`, and updated `MaterialsView.vue` / `PracticeView.vue`.
+
 ## [BRIDGE 3.0 - PostgreSQL File Storage] - 2026-12-13
 ### Added
 - **PostgreSQL BYTEA Blob Storage (`0005_add_source_file_blobs`):** Added `SourceFileBlob` ORM model (`content BYTEA` with `deferred=True`, unique `source_id`, `ON DELETE CASCADE`), `PostgresBlobStorageProvider`, `BRIDGE_FILE_STORAGE_BACKEND=postgres` (fail-closed in production), streaming upload size enforcement (`BRIDGE_MAX_UPLOAD_BYTES`, HTTP `413`), per-user storage quotas (`BRIDGE_MAX_USER_STORAGE_BYTES`), `GET /api/v1/materials/storage-usage`, and `scripts/migrate_local_files_to_postgres.py`.
