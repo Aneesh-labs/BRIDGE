@@ -214,6 +214,8 @@ class GeminiAIProvider(AIProvider):
                 lines = lines[:-1]
             raw_text = "\n".join(lines).strip()
         parsed = _safe_json_loads(raw_text)
+        if isinstance(parsed, list) and operation.upper() in {"CURATE_QUIZ_BATCH", "QUIZ"}:
+            parsed = {"questions": parsed}
         if not isinstance(parsed, dict):
             raise ProviderError(
                 f"Gemini returned non-object JSON for {operation}.",
