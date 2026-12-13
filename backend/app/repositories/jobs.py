@@ -14,8 +14,9 @@ from ..core.exceptions import AppException
 from ..db.models import AnalysisJob, AnalysisJobStep
 
 VALID_JOB_TRANSITIONS: dict[str, set[str]] = {
-    "QUEUED": {"DISPATCHING", "RUNNING", "CANCELLED", "FAILED"},
-    "DISPATCHING": {"RUNNING", "RETRYING", "FAILED", "CANCELLED"},
+    "QUEUED": {"DISPATCHING", "RUNNING", "CANCELLED", "FAILED", "DISPATCH_FAILED"},
+    "DISPATCHING": {"RUNNING", "RETRYING", "FAILED", "DISPATCH_FAILED", "CANCELLED"},
+    "DISPATCH_FAILED": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING", "CANCELLED"},
     "RUNNING": {"PARTIAL", "RETRYING", "COMPLETED", "FAILED", "CANCELLED"},
     "PARTIAL": {"QUEUED", "DISPATCHING", "RUNNING", "RETRYING", "COMPLETED", "FAILED"},
     "RETRYING": {"RUNNING", "PARTIAL", "COMPLETED", "FAILED", "CANCELLED"},
@@ -172,3 +173,22 @@ class AnalysisJobRepository:
         step.error_message = error_message
         await self._session.flush()
         return step
+
+    async def recover_stale_jobs(self, *, stale_before: datetime) -> int:
+        """Mark interrupted DISPATCHING/RUNNING jobs older than `stale_before` as FAILED."""
+        stmt = select(AnalysisJob).where(
+            AnalysisJob.status.in_(("DISPATCHING", "RUNNING")),
+            AnalysisJob.updated_at < stale_before,
+        )
+        stale = list((await self._session.execute(stmt)).scalars().all())
+        for job in stale:
+            self.transition(
+                job,
+                "FAILED",
+                stage=job.current_stage,
+                error_category="STALE_EXECUTION_INTERRUPTED",
+                safe_error_message="Job execution was interrupted before completion. You can retry safely.",
+            )
+        if stale:
+            await self._session.flush()
+        return len(stale)

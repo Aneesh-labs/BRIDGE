@@ -17,3 +17,25 @@ services:
         sync: false
       - key: BRIDGE_CORS_ORIGINS
         sync: false
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: WORKFLOW_BACKEND
+        value: render_workflows
+
+  - type: workflow
+    name: bridge-workflows
+    runtime: python
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: PYTHONPATH=backend python -m app.workflows.render_app
+    envVars:
+      - key: BRIDGE_ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BRIDGE_AI_ENCRYPTION_MASTER_KEY
+        sync: false
+      - key: STORAGE_BACKEND
+        value: s3

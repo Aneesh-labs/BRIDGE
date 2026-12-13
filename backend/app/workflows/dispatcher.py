@@ -41,7 +41,15 @@ class WorkflowDispatcher:
         *,
         job_id: uuid.UUID,
         user_id: uuid.UUID,
+        idempotency_key: str | None = None,
     ) -> WorkflowDispatchResult:
+        if self._settings.environment == "production" and self._settings.workflow_backend != "render_workflows":
+            return WorkflowDispatchResult(
+                backend="render_workflows",
+                dispatched=False,
+                message="Production requires WORKFLOW_BACKEND=render_workflows; non-durable inline_async is disabled in production.",
+            )
+
         if self._settings.workflow_backend == "render_workflows":
             if not self._settings.render_api_key or not self._settings.render_workflow_slug:
                 return WorkflowDispatchResult(
@@ -54,6 +62,8 @@ class WorkflowDispatcher:
                 "Authorization": f"Bearer {self._settings.render_api_key.get_secret_value()}",
                 "Content-Type": "application/json",
             }
+            if idempotency_key:
+                headers["Idempotency-Key"] = idempotency_key
             payload = {"input": {"job_id": str(job_id), "user_id": str(user_id)}}
             async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
                 resp = await client.post(url, json=payload, headers=headers)
@@ -90,6 +100,6 @@ class WorkflowDispatcher:
         return WorkflowDispatchResult(
             backend="inline_async",
             dispatched=True,
-            workflow_run_id=f"local-{job_id.hex[:12]}",
-            message="Dispatched to async background runner.",
+            workflow_run_id=f"dev-non-durable-{job_id.hex[:12]}",
+            message="Dispatched to non-durable development/test inline_async runner.",
         )

@@ -98,14 +98,18 @@ class AnalysisJobService:
                 session_factory=self._session_factory,
                 provider_override=self._provider_override,
             )
-            res = await dispatcher.dispatch_analysis_job(job_id=job.id, user_id=user_id)
+            res = await dispatcher.dispatch_analysis_job(
+                job_id=job.id,
+                user_id=user_id,
+                idempotency_key=job.idempotency_key,
+            )
             if res.dispatched:
                 job.workflow_run_id = res.workflow_run_id
                 self._jobs.transition(job, "RUNNING", stage="map_knowledge")
             else:
                 self._jobs.transition(
                     job,
-                    "FAILED",
+                    "DISPATCH_FAILED",
                     stage="dispatching",
                     error_category="WORKFLOW_DISPATCH_FAILED",
                     safe_error_message=res.message,
@@ -126,7 +130,7 @@ class AnalysisJobService:
         self, *, job_id: uuid.UUID, user_id: uuid.UUID, dispatch_immediately: bool = True
     ) -> AnalysisJob:
         job = await self._jobs.get_by_id_and_owner(job_id, user_id=user_id)
-        if job.status not in {"FAILED", "PARTIAL", "CANCELLED"}:
+        if job.status not in {"FAILED", "DISPATCH_FAILED", "PARTIAL", "CANCELLED"}:
             raise AppException(
                 f"Job in status '{job.status}' cannot be retried.",
                 error_code="JOB_NOT_RETRYABLE",
@@ -145,14 +149,18 @@ class AnalysisJobService:
             )
             self._jobs.transition(job, "DISPATCHING", stage="dispatching")
             await self._session.commit()
-            res = await dispatcher.dispatch_analysis_job(job_id=job.id, user_id=user_id)
+            res = await dispatcher.dispatch_analysis_job(
+                job_id=job.id,
+                user_id=user_id,
+                idempotency_key=f"{job.idempotency_key}:r{job.retry_count}",
+            )
             if res.dispatched:
                 job.workflow_run_id = res.workflow_run_id
                 self._jobs.transition(job, "RUNNING", stage="resuming")
             else:
                 self._jobs.transition(
                     job,
-                    "FAILED",
+                    "DISPATCH_FAILED",
                     stage="dispatching",
                     error_category="WORKFLOW_DISPATCH_FAILED",
                     safe_error_message=res.message,

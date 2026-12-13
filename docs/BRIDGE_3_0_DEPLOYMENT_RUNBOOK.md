@@ -28,9 +28,7 @@ Run `alembic upgrade head` (applies `0001` through `0004_add_analysis_jobs`).
 2. Apply after reviewing report: `python scripts/migrate_local_storage_to_s3.py --apply`
 (Never deletes local files automatically.)
 
-## 4. Separate Render Workflows Service Setup (Manual Dashboard / CLI)
-Render Workflows cannot be declared directly in `render.yaml` Blueprint yet. To run workflows in a separate Render Workflow Service:
-1. Create a new **Workflows** service in Render Dashboard pointing to this repository.
-2. Python version: `3.11+` (`3.14` supported by API; check `render` SDK compatibility).
-3. Build command: `pip install -r requirements.txt render`
-4. Start command: `python -m app.workflows.render_app` (with `PYTHONPATH=backend` and the same `DATABASE_URL`, `STORAGE_BACKEND`/`S3_*`, `GEMINI_API_KEY`, and `BRIDGE_AI_ENCRYPTION_MASTER_KEY` env vars).
+## 4. Render Workflows Service (Blueprint `type: workflow`)
+Render Blueprints (`render.yaml`) support `type: workflow` directly (without a service-level `plan` field; compute plans are configured in code via the `render>=1.14.0` SDK):
+1. `render.yaml` defines `bridge-workflows` (`type: workflow`, `runtime: python`, `region: oregon`, `buildCommand: pip install -r requirements.txt`, `startCommand: PYTHONPATH=backend python -m app.workflows.render_app`).
+2. Set `DATABASE_URL`, `GEMINI_API_KEY`, `BRIDGE_AI_ENCRYPTION_MASTER_KEY`, and `S3_*` on `bridge-workflows`, and set `WORKFLOW_BACKEND=render_workflows`, `RENDER_API_KEY`, and `RENDER_WORKFLOW_SLUG=bridge-workflows` on `bridge-backend`.

@@ -58,39 +58,62 @@ def build_coverage_manifest(hdoc: HierarchicalDocument) -> dict[str, Any]:
     }
 
 
+def _split_oversized_paragraph(paragraph: str, max_chars: int) -> list[str]:
+    """Split a single paragraph larger than `max_chars` without dropping any characters."""
+    if len(paragraph) <= max_chars:
+        return [paragraph]
+    parts: list[str] = []
+    start = 0
+    while start < len(paragraph):
+        end = min(len(paragraph), start + max_chars)
+        if end < len(paragraph):
+            # Prefer splitting on sentence or space boundary
+            split_at = max(paragraph.rfind(". ", start, end), paragraph.rfind(" ", start, end))
+            if split_at > start + max_chars // 2:
+                end = split_at + 1
+        parts.append(paragraph[start:end].strip())
+        start = end
+    return [p for p in parts if p]
+
+
 def split_section_for_budget(section: SectionNode, *, max_chars: int = 5500) -> list[dict[str, Any]]:
-    """Split oversized sections cleanly along paragraph boundaries without breaking formulas."""
+    """Split oversized sections cleanly along paragraph (or sentence) boundaries without breaking formulas."""
     text = section.body_text.strip()
     if not text:
         return []
     if len(text) <= max_chars:
-        return [section.to_prompt_dict(max_body_chars=max_chars)]
+        return [
+            {
+                **section.to_prompt_dict(max_body_chars=max_chars),
+                "chunk_index": 1,
+                "total_chunks": 1,
+            }
+        ]
 
     chunks: list[dict[str, Any]] = []
-    paragraphs = text.split("\n\n")
+    raw_paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
+    paragraphs: list[str] = []
+    for p in raw_paragraphs:
+        paragraphs.extend(_split_oversized_paragraph(p, max_chars))
+
     buf: list[str] = []
     buf_len = 0
-    part = 1
-    for para in paragraphs:
-        p = para.strip()
-        if not p:
-            continue
+    for p in paragraphs:
         if buf and buf_len + len(p) + 2 > max_chars:
             chunks.append(
                 {
-                    "section_id": f"{section.section_id}_p{part}",
-                    "title": f"{section.title} (Part {part})",
+                    "section_id": f"{section.section_id}_p{len(chunks) + 1}",
+                    "title": f"{section.title} (Part {len(chunks) + 1})",
                     "level": section.level,
                     "page_start": section.page_start,
                     "page_end": section.page_end,
                     "section_path": list(section.section_path),
-                    "equations": list(section.equations) if part == 1 else [],
-                    "definitions": list(section.definitions) if part == 1 else [],
+                    "equations": list(section.equations) if not chunks else [],
+                    "definitions": list(section.definitions) if not chunks else [],
                     "segment_ids": list(section.segment_ids),
                     "body_text": "\n\n".join(buf),
                 }
             )
-            part += 1
             buf = [p]
             buf_len = len(p)
         else:
@@ -98,20 +121,26 @@ def split_section_for_budget(section: SectionNode, *, max_chars: int = 5500) -> 
             buf_len += len(p) + 2
 
     if buf:
+        part_num = len(chunks) + 1
         chunks.append(
             {
-                "section_id": f"{section.section_id}_p{part}" if part > 1 else section.section_id,
-                "title": f"{section.title} (Part {part})" if part > 1 else section.title,
+                "section_id": f"{section.section_id}_p{part_num}" if part_num > 1 else section.section_id,
+                "title": f"{section.title} (Part {part_num})" if part_num > 1 else section.title,
                 "level": section.level,
                 "page_start": section.page_start,
                 "page_end": section.page_end,
                 "section_path": list(section.section_path),
-                "equations": list(section.equations) if part == 1 else [],
-                "definitions": list(section.definitions) if part == 1 else [],
+                "equations": list(section.equations) if not chunks else [],
+                "definitions": list(section.definitions) if not chunks else [],
                 "segment_ids": list(section.segment_ids),
                 "body_text": "\n\n".join(buf),
             }
         )
+
+    total = len(chunks)
+    for idx, ch in enumerate(chunks, start=1):
+        ch["chunk_index"] = idx
+        ch["total_chunks"] = total
     return chunks
 
 

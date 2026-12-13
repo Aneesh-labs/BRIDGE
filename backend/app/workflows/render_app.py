@@ -44,3 +44,7 @@ if RENDER_SDK_AVAILABLE and Workflows is not None:
         return await ctx.invoke(run_bridge_analysis_task, job_id, user_id)
 else:
     workflows_app = None
+
+
+if __name__ == "__main__" and workflows_app is not None:
+    workflows_app.start()
