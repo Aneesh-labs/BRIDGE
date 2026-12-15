@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import KatexFormula from '@/components/KatexFormula.vue'
 import {
-  analyzeMaterialNotes,
+  cancelAnalysisJob,
+  getAnalysisJob,
+  listAnalysisJobs,
+  retryAnalysisJob,
+  startAnalysisJob,
+  type AnalysisJobItem,
   type LearningArtifactPayload,
 } from '@/services/api'
 import { useAppStore, type MaterialItem } from '@/stores/app'
@@ -21,6 +26,65 @@ const filterText = ref('')
 const analyzingId = ref<string | null>(null)
 const notesResult = ref<LearningArtifactPayload | null>(null)
 const notesError = ref<string | null>(null)
+const activeJobsBySource = ref<Record<string, AnalysisJobItem>>({})
+const pollTimers = new Map<string, number>()
+
+const TERMINAL_JOB_STATUSES = new Set(['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'])
+
+function clearPollTimer(jobId: string): void {
+  const timer = pollTimers.get(jobId)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    pollTimers.delete(jobId)
+  }
+}
+
+function scheduleJobPoll(jobId: string, sourceId: string, filename: string, attempt = 0): void {
+  if (pollTimers.has(jobId) || !store.token) return
+  const delayMs = Math.min(8000, 2000 + attempt * 1500)
+  const timer = window.setTimeout(async () => {
+    pollTimers.delete(jobId)
+    if (!store.token) return
+    try {
+      const updated = await getAnalysisJob(store.token, jobId)
+      activeJobsBySource.value = { ...activeJobsBySource.value, [sourceId]: updated }
+
+      if (TERMINAL_JOB_STATUSES.has(updated.status)) {
+        if (analyzingId.value === sourceId) {
+          analyzingId.value = null
+        }
+        if (updated.status === 'COMPLETED' || updated.status === 'PARTIAL') {
+          await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
+          const qCount = Number(updated.result_artifacts?.question_count ?? 0)
+          store.pushToast(
+            updated.status === 'COMPLETED'
+              ? `Analysed "${filename}": ${qCount} questions uploaded to Practice.`
+              : `Partially analysed "${filename}": ${qCount} questions uploaded to Practice.`,
+            'success',
+          )
+        } else if (updated.status === 'FAILED') {
+          notesError.value = updated.safe_error_message || 'Background analysis failed.'
+          store.pushToast(notesError.value, 'error')
+        } else {
+          store.pushToast(`Analysis cancelled for "${filename}".`, 'info')
+        }
+        return
+      }
+      scheduleJobPoll(jobId, sourceId, filename, attempt + 1)
+    } catch {
+      if (attempt < 5) {
+        scheduleJobPoll(jobId, sourceId, filename, attempt + 1)
+      } else {
+        if (analyzingId.value === sourceId) {
+          analyzingId.value = null
+        }
+        notesError.value = 'Polling connection interrupted. Refresh to check job progress.'
+        store.pushToast(notesError.value, 'error')
+      }
+    }
+  }, delayMs)
+  pollTimers.set(jobId, timer)
+}
 
 const filteredMaterials = computed(() => {
   const q = filterText.value.trim().toLowerCase()
@@ -87,21 +151,56 @@ async function openDetails(item: MaterialItem): Promise<void> {
 
 async function handleAnalyzeNotes(item: MaterialItem): Promise<void> {
   if (!store.token) return
+  const existing = activeJobsBySource.value[item.source_id]
+  if (analyzingId.value === item.source_id || (existing && !TERMINAL_JOB_STATUSES.has(existing.status))) {
+    store.pushToast(`Analysis is already running for "${item.original_filename}".`, 'info')
+    return
+  }
   analyzingId.value = item.source_id
   notesError.value = null
   try {
-    notesResult.value = await analyzeMaterialNotes(store.token, item.source_id)
-    await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
-    const qCount = Number(notesResult.value.content.question_count ?? 0)
-    store.pushToast(
-      `Analysed "${item.original_filename}": ${qCount} questions uploaded to Practice.`,
-      'success',
-    )
+    const job = await startAnalysisJob(store.token, item.source_id, false)
+    activeJobsBySource.value = { ...activeJobsBySource.value, [item.source_id]: job }
+    store.pushToast(`Analysis queued for "${item.original_filename}". Processing in background...`, 'info')
+    if (TERMINAL_JOB_STATUSES.has(job.status)) {
+      analyzingId.value = null
+      if (job.status === 'COMPLETED' || job.status === 'PARTIAL') {
+        await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
+      }
+    } else {
+      scheduleJobPoll(job.job_id, item.source_id, item.original_filename, 0)
+    }
   } catch (err) {
-    notesError.value = err instanceof Error ? err.message : 'Notes analysis failed'
-    store.pushToast(notesError.value, 'error')
-  } finally {
     analyzingId.value = null
+    notesError.value = err instanceof Error ? err.message : 'Unable to start analysis job.'
+    store.pushToast(notesError.value, 'error')
+  }
+}
+
+async function handleRetryJob(item: MaterialItem, jobId: string): Promise<void> {
+  if (!store.token) return
+  try {
+    const job = await retryAnalysisJob(store.token, jobId)
+    activeJobsBySource.value = { ...activeJobsBySource.value, [item.source_id]: job }
+    scheduleJobPoll(job.job_id, item.source_id, item.original_filename, 0)
+    store.pushToast(`Retrying analysis for "${item.original_filename}".`, 'info')
+  } catch (err) {
+    notesError.value = err instanceof Error ? err.message : 'Unable to retry analysis job.'
+    store.pushToast(notesError.value, 'error')
+  }
+}
+
+async function handleCancelJob(item: MaterialItem, jobId: string): Promise<void> {
+  if (!store.token) return
+  clearPollTimer(jobId)
+  try {
+    const job = await cancelAnalysisJob(store.token, jobId)
+    activeJobsBySource.value = { ...activeJobsBySource.value, [item.source_id]: job }
+    if (analyzingId.value === item.source_id) analyzingId.value = null
+    store.pushToast(`Cancelled analysis for "${item.original_filename}".`, 'info')
+  } catch (err) {
+    notesError.value = err instanceof Error ? err.message : 'Unable to cancel analysis job.'
+    store.pushToast(notesError.value, 'error')
   }
 }
 
@@ -123,9 +222,31 @@ function formatDate(iso: string): string {
   }
 }
 
-onMounted(() => {
-  if (store.isAuthenticated) {
-    void store.loadMaterials()
+onMounted(async () => {
+  if (store.isAuthenticated && store.token) {
+    await store.loadMaterials()
+    if (store.materials.length > 0) {
+      try {
+        const jobs = await listAnalysisJobs(store.token)
+        for (const job of jobs) {
+          if (!activeJobsBySource.value[job.source_id]) {
+            activeJobsBySource.value = { ...activeJobsBySource.value, [job.source_id]: job }
+            if (!TERMINAL_JOB_STATUSES.has(job.status)) {
+              const mat = store.materials.find((m) => m.source_id === job.source_id)
+              scheduleJobPoll(job.job_id, job.source_id, mat?.original_filename || 'material', 0)
+            }
+          }
+        }
+      } catch {
+        // Non-fatal: materials list still renders
+      }
+    }
+  }
+})
+
+onUnmounted(() => {
+  for (const jobId of Array.from(pollTimers.keys())) {
+    clearPollTimer(jobId)
   }
 })
 </script>
@@ -262,10 +383,32 @@ onMounted(() => {
                 <button
                   type="button"
                   class="btn btn--primary btn--sm"
-                  :disabled="analyzingId === item.source_id"
+                  :disabled="analyzingId === item.source_id || (activeJobsBySource[item.source_id] && !TERMINAL_JOB_STATUSES.has(activeJobsBySource[item.source_id].status))"
                   @click="handleAnalyzeNotes(item)"
                 >
-                  {{ analyzingId === item.source_id ? 'Analyzing...' : 'Analyze Notes' }}
+                  {{
+                    activeJobsBySource[item.source_id] && !TERMINAL_JOB_STATUSES.has(activeJobsBySource[item.source_id].status)
+                      ? `${activeJobsBySource[item.source_id].status} (${activeJobsBySource[item.source_id].current_stage || 'queued'})`
+                      : analyzingId === item.source_id
+                        ? 'Starting...'
+                        : 'Analyze Notes'
+                  }}
+                </button>
+                <button
+                  v-if="activeJobsBySource[item.source_id] && !TERMINAL_JOB_STATUSES.has(activeJobsBySource[item.source_id].status)"
+                  type="button"
+                  class="btn btn--secondary btn--sm"
+                  @click="handleCancelJob(item, activeJobsBySource[item.source_id].job_id)"
+                >
+                  Cancel
+                </button>
+                <button
+                  v-else-if="activeJobsBySource[item.source_id]?.status === 'FAILED' || activeJobsBySource[item.source_id]?.status === 'PARTIAL'"
+                  type="button"
+                  class="btn btn--secondary btn--sm"
+                  @click="handleRetryJob(item, activeJobsBySource[item.source_id].job_id)"
+                >
+                  Retry
                 </button>
                 <button
                   type="button"
