@@ -29,7 +29,7 @@ const notesError = ref<string | null>(null)
 const activeJobsBySource = ref<Record<string, AnalysisJobItem>>({})
 const pollTimers = new Map<string, number>()
 
-const TERMINAL_JOB_STATUSES = new Set(['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'])
+const TERMINAL_JOB_STATUSES = new Set(['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED', 'DISPATCH_FAILED'])
 
 function clearPollTimer(jobId: string): void {
   const timer = pollTimers.get(jobId)
@@ -62,8 +62,12 @@ function scheduleJobPoll(jobId: string, sourceId: string, filename: string, atte
               : `Partially analysed "${filename}": ${qCount} questions uploaded to Practice.`,
             'success',
           )
-        } else if (updated.status === 'FAILED') {
-          notesError.value = updated.safe_error_message || 'Background analysis failed.'
+        } else if (updated.status === 'FAILED' || updated.status === 'DISPATCH_FAILED') {
+          notesError.value =
+            updated.safe_error_message ||
+            (updated.status === 'DISPATCH_FAILED'
+              ? 'Workflow dispatch failed. Check Render Workflows configuration or retry.'
+              : 'Background analysis failed.')
           store.pushToast(notesError.value, 'error')
         } else {
           store.pushToast(`Analysis cancelled for "${filename}".`, 'info')
@@ -166,6 +170,9 @@ async function handleAnalyzeNotes(item: MaterialItem): Promise<void> {
       analyzingId.value = null
       if (job.status === 'COMPLETED' || job.status === 'PARTIAL') {
         await Promise.all([store.loadMaterials(), store.loadULRKnowledge()])
+      } else if (job.status === 'DISPATCH_FAILED' || job.status === 'FAILED') {
+        notesError.value = job.safe_error_message || 'Workflow dispatch failed.'
+        store.pushToast(notesError.value, 'error')
       }
     } else {
       scheduleJobPoll(job.job_id, item.source_id, item.original_filename, 0)
@@ -403,7 +410,7 @@ onUnmounted(() => {
                   Cancel
                 </button>
                 <button
-                  v-else-if="activeJobsBySource[item.source_id]?.status === 'FAILED' || activeJobsBySource[item.source_id]?.status === 'PARTIAL'"
+                  v-else-if="activeJobsBySource[item.source_id]?.status === 'FAILED' || activeJobsBySource[item.source_id]?.status === 'PARTIAL' || activeJobsBySource[item.source_id]?.status === 'DISPATCH_FAILED'"
                   type="button"
                   class="btn btn--secondary btn--sm"
                   @click="handleRetryJob(item, activeJobsBySource[item.source_id].job_id)"
